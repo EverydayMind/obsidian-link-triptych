@@ -128,6 +128,14 @@ export class TriptychModel {
 		this.reparse();
 	}
 
+	/** Takes the text of an editor whose whole state was replaced, which reports no document change. */
+	editorReplaced(text: string): void {
+		if (this.disposed || this.centerPath === null || text === this.editorText) return;
+		this.editorText = text;
+		this.cancelScan();
+		if (this.parsed) this.reparse();
+	}
+
 	/** Schedules a rescan of the latest editor text after typing pauses. */
 	editorChanged(text: string): void {
 		if (this.disposed || this.centerPath === null) return;

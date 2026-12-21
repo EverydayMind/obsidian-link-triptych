@@ -54,6 +54,13 @@ const sides = ['left', 'right'] as const;
 export class TriptychController implements FrameClient {
 	private readonly source: ObsidianGraphSource;
 	private view: MarkdownView | null = null;
+	/**
+	 * The file whose text the editor holds, null when unknown (an editor from before this started).
+	 * Obsidian sets view.file first and replaces the text only after reading the disk.
+	 */
+	private textFile: TFile | null = null;
+	/** A refresh came before the text of the new note and waits for it. */
+	private awaitingText = false;
 	private watchedContent: HTMLElement | null = null;
 	private tab: MountedTab | null = null;
 	private enabled = false;
@@ -130,6 +137,7 @@ export class TriptychController implements FrameClient {
 		this.scheduler.add(this);
 		this.stopEditor = this.registry.subscribe({
 			docChanged: (owner, { changes }) => {
+				if (owner === this.view) this.textArrived(owner);
 				const tab = this.tab;
 				if (owner !== this.view || !tab || owner.file?.path !== tab.path) return;
 				const editor = this.editor();
@@ -155,11 +163,20 @@ export class TriptychController implements FrameClient {
 			},
 			attached: owner => {
 				if (owner !== this.view) return;
+				this.textArrived(owner);
 				this.invalidate('geometry');
 				owner.contentEl.win.queueMicrotask(() => {
-					if (this.view === owner && !this.tab) {
+					if (this.view !== owner) return;
+					const tab = this.tab;
+					if (!tab) {
 						this.failedWidth = null;
 						void this.refresh();
+					} else if (owner.file && tab.mode === 'source' && tab.file === owner.file
+						&& tab.path === owner.file.path && owner.getMode() === 'source') {
+						// Obsidian empties the editor of an edited note before leaving it: its cards stay until then.
+						// The view's data tells that from a note that is empty.
+						const text = owner.editor.getValue();
+						if (text !== '' || owner.data === '') tab.model.editorReplaced(text);
 					}
 				});
 			},
@@ -185,6 +202,8 @@ export class TriptychController implements FrameClient {
 			this.teardown();
 			this.unwatch();
 			this.view = view;
+			this.textFile = null;
+			this.awaitingText = false;
 			this.failedWidth = null;
 			if (view) this.watch(view);
 		}
@@ -194,6 +213,9 @@ export class TriptychController implements FrameClient {
 		}
 		this.deletedFile = null;
 		const mode = view.getMode();
+		// The center still shows the note it leaves: its cards stay with that text, and the new text brings the refresh back.
+		this.awaitingText = mode === 'source' && this.textFile !== null && this.textFile !== view.file;
+		if (this.awaitingText) return;
 		if (view.file !== this.lastFile || mode !== this.lastMode) this.failedWidth = null;
 		this.lastFile = view.file;
 		this.lastMode = mode;
@@ -252,6 +274,7 @@ export class TriptychController implements FrameClient {
 		this.updateCounts(tab, 0, 0);
 		this.invalidate('layout');
 		try {
+			if (mode === 'source') this.textFile = view.file;
 			await tab.model.setCenter(path, mode === 'source' ? view.editor.getValue() : null);
 			if (gen !== this.gen || this.tab !== tab) return;
 			this.invalidate('model');
@@ -267,6 +290,15 @@ export class TriptychController implements FrameClient {
 				console.error(error);
 			}
 		}
+	}
+
+	/** Notes whose text the editor holds now, and makes up for a refresh that came before it. */
+	private textArrived(view: MarkdownView): void {
+		this.textFile = view.file;
+		// The editor reports this from inside its own update.
+		if (this.awaitingText) view.contentEl.win.queueMicrotask(() => {
+			if (this.view === view && this.awaitingText) void this.refresh();
+		});
 	}
 
 	/**

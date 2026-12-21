@@ -104,6 +104,34 @@ describe('TriptychModel', () => {
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => vi.useRealTimers());
 
+	it('publishes replacement text immediately and cancels a pending scan', async () => {
+		const { model, changes } = fixture();
+		await model.setCenter(center, indexed);
+		model.editorChanged('[[Discarded]]');
+		model.editorReplaced(edited);
+		expect(changes).toHaveLength(2);
+		expect(model.snapshot()?.right.cards.map(card => card.target.path)).toEqual(['Live.md']);
+		expect(vi.getTimerCount()).toBe(0);
+		vi.runAllTimers();
+		expect(changes).toHaveLength(2);
+		model.editorReplaced(edited);
+		expect(changes).toHaveLength(2);
+	});
+
+	it('uses replacement text received while the center is being read', async () => {
+		const { model, source, changes } = fixture();
+		const read = deferredRead();
+		vi.spyOn(source, 'read').mockReturnValue(read.promise);
+		const opening = model.setCenter(center, null);
+		model.editorReplaced(edited);
+		expect(changes).toHaveLength(0);
+		read.resolve(indexed);
+		await opening;
+		expect(changes).toHaveLength(1);
+		expect(model.snapshot()?.source).toBe('scan');
+		expect(model.snapshot()?.right.cards.map(card => card.target.path)).toEqual(['Live.md']);
+	});
+
 	it('publishes one initial cache snapshot and debounces both columns before returning to cache on undo', async () => {
 		const { model, changes } = fixture();
 		await model.setCenter(center, indexed);

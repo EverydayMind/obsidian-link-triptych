@@ -6,7 +6,7 @@ import { MarkdownRenderer, MarkdownView, Plugin, TFile, type App, type CachedMet
 	type MarkdownPostProcessorContext, type Scope, type WorkspaceLeaf } from 'obsidian';
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { anchorFlashField, anchorHighlightExtension, highlightedRanges, setAnchorFlash } from '../../src/editor/anchorHighlight';
-import { EditorRegistry } from '../../src/editor/editorRegistry';
+import { EditorRegistry, notifyEditorDocChanged } from '../../src/editor/editorRegistry';
 import { createTranslator } from '../../src/i18n';
 import { TriptychModel } from '../../src/model/triptychModel';
 import { DEFAULT_SETTINGS, type LinkTriptychSettings } from '../../src/settings/schema';
@@ -273,9 +273,17 @@ async function backlinkFixture({ source = true, property = false, liveText = bac
 		getRange: (from: { line: number; ch: number }, to: { line: number; ch: number }) =>
 			state.doc.sliceString(state.doc.line(from.line + 1).from + from.ch, state.doc.line(to.line + 1).from + to.ch),
 	} });
+	// Obsidian replaces the whole state for a new note, which makes the bridge plugin again.
+	const load = (doc: string) => {
+		state = EditorState.create({ doc, extensions: anchorHighlightExtension() });
+		const registered = f.registry.get(f.view);
+		if (!registered) return;
+		f.registry.unregister(f.view, registered);
+		f.registry.register(f.view, registered);
+	};
 	f.open.mockImplementation(async file => {
-		state = EditorState.create({ doc: liveText, extensions: anchorHighlightExtension() });
 		f.view.file = file;
+		load(liveText);
 		f.workspaceEvents.emit('file-open', file);
 	});
 	f.manager.toggle(f.leaf);
@@ -285,7 +293,7 @@ async function backlinkFixture({ source = true, property = false, liveText = bac
 	frames.run();
 	f.restore.mockClear();
 	return {
-		...f, frames, root, left, focus, scrollTo, scrollIntoView, dispatch, editor, state: () => state,
+		...f, frames, root, left, focus, scrollTo, scrollIntoView, dispatch, editor, load, state: () => state,
 		edit(from: number, to: number, insert = '') { state = state.update({ changes: { from, to, insert } }).state; },
 		clickBacklink() { left.querySelectorAll<HTMLElement>('.lt-snippet')[1]!.click(); },
 	};
@@ -1693,6 +1701,127 @@ describe('TriptychManager and controller', () => {
 		f.manager.dispose();
 	});
 
+	/** A source tab on Center.md, with a target note whose text the test delivers like Obsidian: file first, text later. */
+	function loadingFixture() {
+		const f = fixture({}, 1100, true);
+		f.files.push(file('Other.md'));
+		const texts = new Map([[f.center, '[[Target#Section]]'], [f.target, '[[Other]]']]);
+		let text = texts.get(f.center)!;
+		Object.assign(f.view, { editor: { getValue: () => text }, data: text });
+		f.read.mockImplementation(async file => texts.get(file) ?? '');
+		const setCenter = vi.spyOn(TriptychModel.prototype, 'setCenter');
+		return {
+			...f, texts, setCenter,
+			titles: () => [...f.contentEl.querySelectorAll('.lt-pane-right .lt-card-title')].map(el => el.textContent),
+			settle: () => new Promise(resolve => window.setTimeout(resolve, 0)),
+			/** Replaces the whole editor state: the bridge plugin is made again and no document change is reported. */
+			replaceText(next: string, data: string | null = next) {
+				text = next;
+				Object.assign(f.view, { data });
+				const editor = f.registry.get(f.view)!;
+				f.registry.unregister(f.view, editor);
+				f.registry.register(f.view, editor);
+			},
+			setText(next: string) { text = next; },
+		};
+	}
+
+	it('keeps the note whose text the editor holds through an event, and changes with the text of the next one', async () => {
+		const f = loadingFixture();
+		f.manager.toggle(f.leaf);
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Target']));
+		f.view.file = f.target;
+		f.workspaceEvents.emit('active-leaf-change', f.leaf);
+		await f.settle();
+		expect(f.titles()).toEqual(['Target']);
+		expect(f.setCenter).toHaveBeenCalledTimes(1);
+		// No event follows the text here: an inactive tab gets none of its own.
+		f.replaceText('[[Other]]');
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Other']));
+		expect(f.setCenter).toHaveBeenCalledTimes(2);
+		expect(f.setCenter).toHaveBeenLastCalledWith(f.target.path, '[[Other]]');
+		f.workspaceEvents.emit('file-open', f.target);
+		expect(f.setCenter).toHaveBeenCalledTimes(2);
+		f.manager.dispose();
+	});
+
+	it('changes with a text that arrives as a document change', async () => {
+		const f = loadingFixture();
+		f.manager.toggle(f.leaf);
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Target']));
+		f.view.file = f.target;
+		f.workspaceEvents.emit('layout-change');
+		f.setText('[[Other]]');
+		const changes = EditorState.create({ doc: '[[Target#Section]]' }).changes({ from: 0, to: 18, insert: '[[Other]]' });
+		notifyEditorDocChanged(f.registry, f.view, f.registry.get(f.view)!, changes, 9);
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Other']));
+		f.manager.dispose();
+	});
+
+	it.each([['[[Other]]', ['Other']], ['', []]])('corrects panes turned on before the text "%s" of their note', async (next, expected) => {
+		const f = loadingFixture();
+		f.texts.set(f.target, next);
+		f.texts.set(f.center, '[[Third]]');
+		f.files.push(file('Third.md'));
+		f.setText('[[Third]]');
+		f.view.file = f.target;
+		f.manager.toggle(f.leaf);
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Third']));
+		f.replaceText(next);
+		await vi.waitFor(() => expect(f.titles()).toEqual(expected));
+		expect(f.setCenter).toHaveBeenCalledTimes(1);
+		f.manager.dispose();
+	});
+
+	it('keeps the cards of an edited note while Obsidian empties its editor and saves it, then opens the next', async () => {
+		const f = loadingFixture();
+		f.manager.toggle(f.leaf);
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Target']));
+		f.replaceText('', null);
+		await f.settle();
+		expect(f.titles()).toEqual(['Target']);
+		f.view.file = f.target;
+		f.workspaceEvents.emit('layout-change');
+		await f.settle();
+		expect(f.titles()).toEqual(['Target']);
+		f.replaceText('[[Other]]');
+		await vi.waitFor(() => expect(f.titles()).toEqual(['Other']));
+		f.manager.dispose();
+	});
+
+	it('keeps reading mode on cache when an editor attaches', async () => {
+		const f = fixture();
+		const setCenter = vi.spyOn(TriptychModel.prototype, 'setCenter');
+		f.caches[f.center.path] = { links: [{ link: 'Target', original: '[[Target]]', position: {
+			start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 10, offset: 10 },
+		} }] };
+		const replace = vi.spyOn(TriptychModel.prototype, 'editorReplaced');
+		f.manager.toggle(f.leaf);
+		await vi.waitFor(() => expect(f.contentEl.querySelector('.lt-card-title')?.textContent).toBe('Target'));
+		const editor = {} as NonNullable<ReturnType<typeof f.registry.get>>;
+		f.registry.register(f.view, editor);
+		await Promise.resolve();
+		expect(replace).not.toHaveBeenCalled();
+		expect(setCenter.mock.calls[0]?.[1]).toBeNull();
+		expect((setCenter.mock.instances[0] as TriptychModel).snapshot()?.source).toBe('cache');
+		f.manager.dispose();
+	});
+
+	it('does not publish again when the same editor text attaches', async () => {
+		const f = fixture({}, 1100, true);
+		const setCenter = vi.spyOn(TriptychModel.prototype, 'setCenter');
+		f.manager.toggle(f.leaf);
+		await vi.waitFor(() => expect(f.contentEl.querySelector('.lt-card-title')?.textContent).toBe('Target'));
+		const model = setCenter.mock.instances[0] as TriptychModel;
+		const revision = model.snapshot()?.revision;
+		const editor = f.registry.get(f.view)!;
+		f.registry.unregister(f.view, editor);
+		f.registry.register(f.view, editor);
+		await Promise.resolve();
+		expect(model.snapshot()?.revision).toBe(revision);
+		f.manager.dispose();
+	});
+
 	it('opens modified clicks at once beside a same-leaf open in flight, and drops clicks on the old center', async () => {
 		const f = fixture();
 		f.manager.toggle(f.leaf);
@@ -1815,10 +1944,7 @@ describe('TriptychManager and controller', () => {
 		await flushNavigationFrames(f.frames, f.root, () => f.dispatch.mock.calls.length > 0);
 		expect(f.dispatch).toHaveBeenCalledTimes(1);
 		if (reason === 'window migration') notifyWindowMigrated(f.contentEl);
-		if (reason === 'path change') {
-			f.view.file = f.center;
-			f.workspaceEvents.emit('file-open', f.center);
-		}
+		if (reason === 'path change') externalOpen(f, f.center);
 		if (reason === 'disable') f.manager.toggle(f.leaf);
 		if (reason === 'editor unregistration') f.registry.unregister(f.view, f.editor!);
 		const from = backlinkText.lastIndexOf('[[Center]]');
@@ -1852,10 +1978,7 @@ describe('TriptychManager and controller', () => {
 			expect(f.scroller.win).toBe(otherWindow);
 			notifyWindowMigrated(f.contentEl);
 		}
-		if (reason === 'path change') {
-			f.view.file = f.center;
-			f.workspaceEvents.emit('file-open', f.center);
-		}
+		if (reason === 'path change') externalOpen(f, f.center);
 		if (reason === 'disable') f.manager.toggle(f.leaf);
 		if (reason === 'disconnected editor') f.scroller.remove();
 		if (reason === 'editor unregistration' || reason === 'disconnected editor') f.registry.unregister(f.view, f.editor!);
@@ -2307,8 +2430,14 @@ function motionClock() {
 	};
 }
 
+/** Opens a note like Obsidian: the file, then its text in a new editor state, then the event. */
 function externalOpen(f: ReturnType<typeof fixture>, target: TFile) {
 	f.view.file = target;
+	const editor = f.registry.get(f.view);
+	if (editor) {
+		f.registry.unregister(f.view, editor);
+		f.registry.register(f.view, editor);
+	}
 	f.workspaceEvents.emit('file-open', target);
 }
 
@@ -3605,7 +3734,11 @@ describe('WP4b motions', () => {
 		f.files.splice(f.files.indexOf(f.center), 1);
 		f.vaultEvents.emit('delete', f.center);
 		expect(refresh).toHaveBeenCalledTimes(1);
-		expect(model).toHaveBeenCalledExactlyOnceWith(f.target.path, f.state().doc.toString());
+		// The editor still holds the text of the deleted note.
+		expect(model).not.toHaveBeenCalled();
+		f.load('[[Center]] loaded');
+		await Promise.resolve();
+		expect(model).toHaveBeenCalledExactlyOnceWith(f.target.path, '[[Center]] loaded');
 		await clock.advance();
 		f.frames.run();
 		expect(f.manager.isMounted(f.leaf)).toBe(true);
