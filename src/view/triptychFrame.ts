@@ -7,7 +7,7 @@ import type { LinkTriptychSettings } from '../settings/schema';
 import { AnchorProbe, readAnchorRects, type CenterProbe } from './anchorProbe';
 import type { CardList, Translator } from './cardList';
 import { EdgeLayer, type EdgeSpec } from './edgeLayer';
-import { updateSyncButton, type OverlayElements, type PaneElements } from './hostOverlay';
+import { isFolded, updateSyncButton, type OverlayElements, type PaneElements } from './hostOverlay';
 import { editorAnchorOffsets, PaneLayout, type PlacedCard } from './paneLayout';
 import { PaneSync } from './paneSync';
 import { ReadingProbe, type ReadingEditionMemory, type ReadingInput } from './readingProbe';
@@ -126,7 +126,7 @@ export class TriptychFrame {
 		const makePane = (side: Side): PaneFrame => {
 			const pane = elements[side];
 			const sync = new PaneSync(side, pane.scroller, editable && enabled, this.invalidate);
-			if (pane.pane.classList.contains('is-rail')) sync.fold();
+			if (isFolded(pane.pane)) sync.fold();
 			const onToggle = () => { if (this.canSync) sync.toggle(); };
 			pane.sync.addEventListener('click', onToggle);
 			pane.track.addEventListener('focusin', this.invalidate);
@@ -136,7 +136,7 @@ export class TriptychFrame {
 				missed: new Set(), onToggle, controls: [], viewportChanged: true, unfoldWrites: null, foldAnchor: null };
 		};
 		this.panes = { left: makePane('left'), right: makePane('right') };
-		this.open = sides.filter(side => !elements[side].pane.classList.contains('is-rail'));
+		this.open = sides.filter(side => !isFolded(elements[side].pane));
 	}
 
 	get openSides(): readonly Side[] {

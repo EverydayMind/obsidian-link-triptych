@@ -6,6 +6,12 @@ import { migrateSettings, type LinkTriptychSettings } from './settings/schema';
 import { TriptychSettingsTab } from './settings/settingsTab';
 import { createEditorBridge, TriptychManager } from './view/triptychManager';
 
+const showCommands = [
+	['show-both', 'commandShowBoth', 'both'],
+	['show-backlinks', 'commandShowBacklinks', 'left'],
+	['show-outlinks', 'commandShowOutlinks', 'right'],
+] as const;
+
 /** Activates Link Triptych and owns the plugin's persisted settings. */
 export default class LinkTriptychPlugin extends Plugin {
 	private currentSettings = migrateSettings(null);
@@ -35,6 +41,18 @@ export default class LinkTriptychPlugin extends Plugin {
 				return true;
 			},
 		});
+		for (const [id, label, panes] of showCommands) {
+			this.addCommand({
+				id,
+				name: t(label),
+				checkCallback: checking => {
+					const leaf = workspace.getActiveViewOfType(View)?.leaf ?? null;
+					if (!manager.canToggle(leaf)) return false;
+					if (!checking) manager.show(leaf, panes);
+					return true;
+				},
+			});
+		}
 		this.addCommand({
 			id: 'resync',
 			name: t('commandResync'),
@@ -55,9 +73,9 @@ export default class LinkTriptychPlugin extends Plugin {
 			name: t('commandFocusOutlinks'),
 			checkCallback: checking => manager.focusPane('right', checking),
 		});
-		this.addRibbonIcon('columns-3', t('ribbonTooltip'), () => {
+		const ribbon = this.addRibbonIcon('columns-3', t('ribbonTooltip'), () => {
 			const leaf = workspace.getActiveViewOfType(View)?.leaf ?? null;
-			if (manager.canToggle(leaf)) manager.toggle(leaf);
+			manager.openMenu(leaf, ribbon, 'beside');
 		});
 		this.addSettingTab(new TriptychSettingsTab(this, t, () => this.currentSettings, partial => this.saveSettings(partial)));
 	}

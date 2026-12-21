@@ -7,6 +7,7 @@ Link Triptych opens your note between its connections. The editor stays in the m
 ## What it does
 
 - **Three panes in one tab.** Backlinks on the left, the note itself in the middle, outgoing links on the right. The middle pane is Obsidian's own editor, so editing, cursor, folding and other plugins keep working.
+- **Only the panes you want.** Show both panes, only the backlinks, only the outlinks, or just the note. The note takes the room of a pane you leave out.
 - **Cards tied to the text.** Each outgoing link card is joined by a curve to the link in the text. Each backlink card shows the passage that mentions this note and is joined to the title, heading or block it points at.
 - **Scrolling that follows the text.** As you scroll the note, the side panes move so that each card sits beside the line it belongs to. Scroll a side pane yourself and it detaches. Scroll the note again and it catches up, unless **Re-sync on center scroll** is off. The link button in each pane header locks or releases syncing.
 - **Curves that move with you.** Curves are redrawn every frame while you scroll, type or resize. Hovering a card highlights its links in the text.
@@ -18,21 +19,27 @@ Unresolved links (notes not created yet) can be shown as cards too.
 ## Getting started
 
 1. Open a Markdown note.
-2. Turn on Link Triptych for that tab using one of these:
-   - the **Toggle in current tab** command,
-   - the ribbon icon,
-   - the button in the tab header.
-3. Run the same command again to turn it off. Your scroll position is kept.
+2. Click the ribbon icon or the button in the tab header, and choose what to show in that tab:
+   - **Note only**
+   - **Note + backlinks**
+   - **Note + outlinks**
+   - **Backlinks + note + outlinks**
+3. Choose **Note only** to turn Link Triptych off again. Your scroll position is kept.
 
-To open Link Triptych in every Markdown tab, set **Enable automatically** to **Markdown tabs**.
+The **Toggle in current tab** command does the same without the menu: it turns the panes on or off and brings back the ones you last chose in that tab.
+
+To open Link Triptych in every Markdown tab, set **Enable automatically** to **Markdown tabs**. **Panes to show** sets which panes open in tabs where you have not chosen any.
 
 ### Commands
 
 | Command | What it does |
 | --- | --- |
-| Toggle in current tab | Turns the three panes on or off for the active tab. |
+| Toggle in current tab | Turns the side panes on or off for the active tab. |
+| Show both panes | Shows backlinks and outlinks in the active tab, turning Link Triptych on if needed. |
+| Show only the backlinks pane | Does the same with the backlinks alone. |
+| Show only the outlinks pane | Does the same with the outlinks alone. |
 | Re-sync side panes | Brings detached side panes back in line with the note. |
-| Focus backlinks pane | Moves the keyboard focus to the first visible card on the left, opening a folded pane first. |
+| Focus backlinks pane | Moves the keyboard focus to the first visible card on the left, opening a folded pane first. Not available while that pane is left out. |
 | Focus outlinks pane | Does the same for the right pane. |
 
 No command has a default hotkey. You can assign them under **Settings → Hotkeys**.
@@ -42,6 +49,7 @@ No command has a default hotkey. You can assign them under **Settings → Hotkey
 | Setting | Default | |
 | --- | --- | --- |
 | Enable automatically | Off | Off, or every Markdown tab. |
+| Panes to show | Backlinks + note + outlinks | The panes that open in tabs where you have not chosen any. |
 | Show tab header button | On | |
 | Left pane width / Right pane width | 300 px | 200–560 px. |
 | Show unresolved links | On | |
@@ -67,7 +75,7 @@ Animations also follow your system's reduced motion setting.
 
 - **Desktop only.**
 - **Reading view is partly supported.** Curves are drawn to links, headings, blocks and the title, but the side panes do not follow scrolling, so a curve shows only while its card is in view. Right after an edit, curves can disappear for a moment until Obsidian has re-indexed the note. Links inside comments (`%%`) and footnotes get cards but no curves. Switch to editing view for synced scrolling.
-- **Narrow tabs.** The middle pane keeps at least 420 px. When the tab is too narrow for that and both panes, the panes shrink first, then one pane folds into a thin rail that you can click to switch sides. A tab too narrow even for that shows a notice and recovers when you widen it.
+- **Narrow tabs.** The middle pane keeps at least 420 px. When the tab is too narrow for that and both panes, the panes shrink first, then one pane folds into a thin rail that you can click to switch sides. With only one pane chosen there is no rail, so it fits in a narrower tab. A tab too narrow even for that shows a notice and recovers when you widen it.
 - Only Markdown notes can be the center note.
 - Very long notes with hundreds of links may scroll less smoothly.
 

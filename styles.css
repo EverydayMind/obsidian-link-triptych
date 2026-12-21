@@ -33,6 +33,7 @@
 	border-left: 1px solid var(--background-modifier-border);
 }
 
+.lt-pane.is-hidden,
 .lt-pane-rail,
 .lt-pane.is-rail .lt-pane-header,
 .lt-pane.is-rail .lt-pane-scroller {

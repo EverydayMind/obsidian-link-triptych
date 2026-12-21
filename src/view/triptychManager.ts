@@ -1,5 +1,5 @@
-import { MarkdownView, WorkspaceFloating, editorInfoField, type Plugin, type WorkspaceLeaf } from 'obsidian';
-import type { Side } from '../core/types';
+import { MarkdownView, WorkspaceFloating, editorInfoField, type Menu, type Plugin, type WorkspaceLeaf } from 'obsidian';
+import type { Panes, Side } from '../core/types';
 import { editorBridge } from '../editor/editorBridge';
 import { EditorRegistry } from '../editor/editorRegistry';
 import { toSourceCache } from '../model/obsidianGraphSource';
@@ -8,6 +8,7 @@ import type { Translator } from './cardList';
 import { FrameScheduler } from './frameScheduler';
 import { ReadingSections } from './readingSections';
 import { TriptychController } from './triptychController';
+import { showViewMenu, type MenuPlacement } from './viewMenu';
 
 /** Registers the shared editor bridge without using a private editor field. */
 export function createEditorBridge(registry: EditorRegistry<MarkdownView>): ReturnType<typeof editorBridge<MarkdownView>> {
@@ -30,6 +31,7 @@ export class TriptychManager {
 	private readonly buttons = new WeakMap<MarkdownView, HTMLElement>();
 	private readonly buttonViews = new Map<WorkspaceLeaf, MarkdownView>();
 	private readonly readingSections: ReadingSections;
+	private menu: Menu | null = null;
 	private disposed = false;
 
 	constructor(
@@ -90,17 +92,38 @@ export class TriptychManager {
 		return leaf ? this.controllers.get(leaf)?.focusPane(side, checking) === true : false;
 	}
 
-	/** Toggles a target Markdown tab and remembers manual opt-outs. */
+	/** Turns a target Markdown tab off, or on with the panes it had. */
 	toggle(leaf: WorkspaceLeaf): void {
+		this.show(leaf, this.isEnabled(leaf) ? null : undefined);
+	}
+
+	/** Shows the note with the given panes (undefined keeps the tab's own), or alone (null), remembering manual opt-outs. */
+	show(leaf: WorkspaceLeaf, panes: Panes | null | undefined): void {
 		if (this.disposed || !this.canToggle(leaf)) return;
-		if (this.controllers.has(leaf)) {
+		const controller = this.controllers.get(leaf);
+		if (panes === null) {
+			if (!controller) return;
 			this.optedOut.add(leaf);
 			this.remove(leaf, true);
+		} else if (controller) {
+			if (panes) controller.showPanes(panes);
 		} else {
 			this.optedOut.delete(leaf);
-			this.enable(leaf, true);
+			this.enable(leaf, true, panes);
 		}
 		this.updateButton(leaf);
+	}
+
+	/** Reports the panes of an enabled leaf, null for the note alone. */
+	shown(leaf: WorkspaceLeaf): Panes | null {
+		return this.controllers.get(leaf)?.panes ?? null;
+	}
+
+	/** Opens the menu of views for a tab next to the button that asked for it. */
+	openMenu(leaf: WorkspaceLeaf | null, anchor: HTMLElement, placement: MenuPlacement): void {
+		if (this.disposed || !this.canToggle(leaf)) return;
+		this.menu?.hide();
+		this.menu = showViewMenu(anchor, placement, this.shown(leaf), this.t, panes => this.show(leaf, panes));
 	}
 
 	/** Reports whether a leaf is enabled, including tabs waiting for a view. */
@@ -141,6 +164,8 @@ export class TriptychManager {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.menu?.hide();
+		this.menu = null;
 		for (const controller of this.exiting.values()) controller.finishExit();
 		for (const leaf of this.controllers.keys()) this.remove(leaf);
 		for (const leaf of this.buttonViews.keys()) this.removeButton(leaf);
@@ -153,7 +178,7 @@ export class TriptychManager {
 		return !leaf.isDeferred && (root === this.plugin.app.workspace.rootSplit || root instanceof WorkspaceFloating);
 	}
 
-	private enable(leaf: WorkspaceLeaf, animate = false): void {
+	private enable(leaf: WorkspaceLeaf, animate = false, panes?: Panes): void {
 		const existing = this.inactive.get(leaf);
 		const controller = existing ?? new TriptychController(
 			this.plugin.app, leaf, this.settings, this.t, this.scheduler, this.registry, this.plugin.manifest.id, this.readingSections,
@@ -162,6 +187,7 @@ export class TriptychManager {
 			this.inactive.delete(leaf);
 			existing.updateSettings(this.settings);
 		}
+		if (panes) controller.showPanes(panes);
 		this.controllers.set(leaf, controller);
 		controller.enable(animate);
 	}
@@ -207,12 +233,13 @@ export class TriptychManager {
 		if (!view) return;
 		let button = this.buttons.get(view);
 		if (!button) {
-			button = view.addAction('columns-3', this.t('headerButtonTooltip'), () => this.toggle(leaf));
+			const action = view.addAction('columns-3', this.t('headerButtonTooltip'), () => this.openMenu(leaf, action, 'below'));
+			action.setAttribute('aria-haspopup', 'menu');
+			button = action;
 			this.buttons.set(view, button);
 			this.buttonViews.set(leaf, view);
 		}
 		button.toggleClass('is-active', this.isEnabled(leaf));
-		button.setAttribute('aria-pressed', String(this.isEnabled(leaf)));
 	}
 
 	private removeButton(leaf: WorkspaceLeaf): void {

@@ -58,6 +58,29 @@ describe('HostOverlay', () => {
 		expect(contentEl.hasAttribute('style')).toBe(false);
 	});
 
+	it('switches between rail, hidden and open and detects focus on a rail it will hide', () => {
+		const containerEl = document.body.createDiv();
+		const contentEl = containerEl.createDiv();
+		const overlay = new HostOverlay({ containerEl, contentEl }, { left: '', right: '' }, { left: '', right: '' });
+		const { right } = overlay.mount();
+		const left = { mode: 'open', width: 300 } as const;
+		const rail = { kind: 'single', left, right: { mode: 'rail' } } as const;
+		const hidden = { kind: 'full', left, right: { mode: 'hidden' } } as const;
+		overlay.setFit(rail);
+		right.rail.focus();
+		expect(document.activeElement).toBe(right.rail);
+		expect(overlay.focusWillBeHidden(rail)).toBe(false);
+		expect(overlay.focusWillBeHidden(hidden)).toBe(true);
+		overlay.setFit(hidden);
+		expect(right.pane.matches('.is-hidden')).toBe(true);
+		expect(right.pane.matches('.is-rail')).toBe(false);
+		expect(contentEl.style.getPropertyValue('--lt-right-w')).toBe('0px');
+		overlay.setFit({ kind: 'full', left, right: left });
+		expect(right.pane.matches('.is-hidden, .is-rail')).toBe(false);
+		overlay.unmount();
+		containerEl.remove();
+	});
+
 	it('remeasures padding with the overlay class removed and retains foreign changes', () => {
 		const sheet = document.head.createEl('style', {
 			text: '.fixture-padding { padding-left: 13px; } .fixture-padding.lt-host-content { padding-left: 320px; }',

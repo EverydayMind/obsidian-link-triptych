@@ -1,8 +1,11 @@
+import type { Panes } from '../core/types';
+
 export const SETTINGS_SCHEMA_VERSION = 1;
 
 export interface LinkTriptychSettings {
 	schemaVersion: typeof SETTINGS_SCHEMA_VERSION;
 	autoEnable: 'off' | 'markdown';
+	defaultPanes: Panes;
 	showHeaderButton: boolean;
 	leftWidth: number;
 	rightWidth: number;
@@ -27,6 +30,7 @@ export interface LinkTriptychSettings {
 export const DEFAULT_SETTINGS: Readonly<LinkTriptychSettings> = Object.freeze({
 	schemaVersion: SETTINGS_SCHEMA_VERSION,
 	autoEnable: 'off',
+	defaultPanes: 'both',
 	showHeaderButton: true,
 	leftWidth: 300,
 	rightWidth: 300,
@@ -52,8 +56,8 @@ function booleanSetting(value: unknown, fallback: boolean): boolean {
 	return typeof value === 'boolean' ? value : fallback;
 }
 
-function enumSetting<T extends string>(value: unknown, fallback: T, alternative: T): T {
-	return value === alternative ? alternative : fallback;
+function enumSetting<T extends string>(value: unknown, fallback: T, ...alternatives: T[]): T {
+	return alternatives.find(alternative => value === alternative) ?? fallback;
 }
 
 function numberSetting(value: unknown, fallback: number, min: number, max: number, integer = true): number {
@@ -71,6 +75,7 @@ export function migrateSettings(raw: unknown): LinkTriptychSettings {
 	return {
 		schemaVersion: SETTINGS_SCHEMA_VERSION,
 		autoEnable: enumSetting(data.autoEnable, defaults.autoEnable, 'markdown'),
+		defaultPanes: enumSetting(data.defaultPanes, defaults.defaultPanes, 'left', 'right'),
 		showHeaderButton: booleanSetting(data.showHeaderButton, defaults.showHeaderButton),
 		leftWidth: numberSetting(data.leftWidth, defaults.leftWidth, 200, 560),
 		rightWidth: numberSetting(data.rightWidth, defaults.rightWidth, 200, 560),

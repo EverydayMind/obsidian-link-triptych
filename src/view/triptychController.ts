@@ -3,7 +3,7 @@ import { EditorView } from '@codemirror/view';
 import { Keymap, MarkdownView, Notice, type App, type TAbstractFile, type TFile, type WorkspaceLeaf } from 'obsidian';
 import { fitPanes, sameFit, type PaneFit } from '../core/paneFit';
 import { destinationEntry } from '../core/transitionPlan';
-import type { Side } from '../core/types';
+import type { Panes, Side } from '../core/types';
 import { anchorHighlightField, setAnchorHighlights } from '../editor/anchorHighlight';
 import type { EditorRegistry } from '../editor/editorRegistry';
 import type { SourceCache } from '../model/graphSource';
@@ -77,6 +77,8 @@ export class TriptychController implements FrameClient {
 	private lastFile: TFile | null = null;
 	private lastMode: MountedTab['mode'] | null = null;
 	private warned = false;
+	/** The panes picked for this tab; null follows the default setting. */
+	private chosen: Panes | null = null;
 	private openSide: Side = 'left';
 	/** Set while the pane focus command opens a rail: null when not, true once a fit wanted the focus on the center. */
 	private heldCenterFocus: boolean | null = null;
@@ -368,7 +370,7 @@ export class TriptychController implements FrameClient {
 	/** Opens a folded pane if needed and queues focus for its next published layout. */
 	focusPane(side: Side, checking: boolean): boolean {
 		const { tab, view } = this;
-		if (!tab || !view || this.leaf.view !== view || tab.file !== view.file
+		if (!tab || tab.fit[side].mode === 'hidden' || !view || this.leaf.view !== view || tab.file !== view.file
 			|| !tab.overlay.elements?.root.isConnected || tab.frame.focusLocked) return false;
 		if (!checking) {
 			// The focus goes to the pane next: a fit that hides the focused pane does not send it to the center first.
@@ -388,18 +390,35 @@ export class TriptychController implements FrameClient {
 		return true;
 	}
 
+	/** The panes this tab shows while it is enabled. */
+	get panes(): Panes {
+		return this.chosen ?? this.settings.defaultPanes;
+	}
+
+	/** Picks the panes of this tab, also before it is enabled. */
+	showPanes(panes: Panes): void {
+		const old = this.panes;
+		this.chosen = panes;
+		if (old === panes) return;
+		this.refit();
+		void this.refresh();
+	}
+
 	/** Applies updated widths and model and preview options. */
 	updateSettings(settings: LinkTriptychSettings): void {
 		const old = this.settings;
+		const oldPanes = this.panes;
 		this.settings = settings;
-		if (old.leftWidth !== settings.leftWidth || old.rightWidth !== settings.rightWidth) {
-			this.failedWidth = null;
-			const view = this.view;
-			if (view && this.tab) this.applyFit(view, this.tab.overlay);
-		}
+		if (old.leftWidth !== settings.leftWidth || old.rightWidth !== settings.rightWidth || oldPanes !== this.panes) this.refit();
 		this.tab?.content.updateSettings(settings);
 		this.tab?.model.updateSettings(settings);
 		void this.refresh();
+	}
+
+	/** Fits the mounted panes again and lets a refresh retry a width that was too narrow before. */
+	private refit(): void {
+		this.failedWidth = null;
+		if (this.view && this.tab) this.applyFit(this.view, this.tab.overlay);
 	}
 
 	/** Remeasures native padding and card header offsets after Obsidian changes its CSS. */
@@ -553,8 +572,8 @@ export class TriptychController implements FrameClient {
 			resized: () => this.invalidate('layout'),
 		};
 		const lists = {
-			left: new CardList(panes.left.track, panes.left.scroller, 'left', this.t, actions, fit.left.mode === 'rail'),
-			right: new CardList(panes.right.track, panes.right.scroller, 'right', this.t, actions, fit.right.mode === 'rail'),
+			left: new CardList(panes.left.track, panes.left.scroller, 'left', this.t, actions, fit.left.mode !== 'open'),
+			right: new CardList(panes.right.track, panes.right.scroller, 'right', this.t, actions, fit.right.mode !== 'open'),
 		};
 		const frame = new TriptychFrame(panes, lists, mode === 'source', this.settings.syncScroll, this.t, flag => this.invalidate(flag ?? 'scroll'));
 		const timers = {
@@ -580,6 +599,9 @@ export class TriptychController implements FrameClient {
 		measure = true): AppliedFit | null {
 		const { contentEl } = view;
 		const tab = this.tab;
+		const choice = this.panes;
+		// Both panes at a narrow width later keep the one shown now open.
+		if (choice !== 'both') this.openSide = choice;
 		if (tab && remeasure) tab.paddingDirty = true;
 		if (contentEl.clientWidth === 0) return tab?.fit ?? null;
 		let applied = tab?.fit ?? null;
@@ -597,7 +619,7 @@ export class TriptychController implements FrameClient {
 				return remeasured;
 			}
 			const fit = fitPanes({ contentWidth: before, originalPadding: overlay.originalPadding,
-				left: this.settings.leftWidth, right: this.settings.rightWidth, open: this.openSide });
+				left: this.settings.leftWidth, right: this.settings.rightWidth, open: this.openSide, panes: choice });
 			const same = fit.kind !== 'none' && sameFit(applied, fit);
 			// New padding moves the center even when the columns keep their widths: verify and restore.
 			if (same && !remeasured) return false;
@@ -615,7 +637,7 @@ export class TriptychController implements FrameClient {
 				? sides.find(side => fit[side].mode === 'open' && tab.fit[side].mode === 'rail' && panes[side].rail === active) ?? null
 				: null;
 			if (fit.kind !== 'none') {
-				const folded = { left: fit.left.mode === 'rail', right: fit.right.mode === 'rail' };
+				const folded = { left: fit.left.mode !== 'open', right: fit.right.mode !== 'open' };
 				this.clearFoldedHighlights(tab, folded);
 				if (tab) tab.frame.setFolded(folded, () => overlay.setFit(fit));
 				else overlay.setFit(fit);

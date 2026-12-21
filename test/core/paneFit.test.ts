@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { fitPanes, MIN_CENTER, MIN_PANE, paneWidth, RAIL, sameFit } from '../../src/core/paneFit';
 
-const defaults = { contentWidth: 1020, originalPadding: 0, left: 300, right: 300, open: 'left' } as const;
+const defaults = { contentWidth: 1020, originalPadding: 0, left: 300, right: 300, open: 'left', panes: 'both' } as const;
 
 it.each([
 	[1020, 'full', 300, 300],
@@ -18,7 +18,7 @@ it.each([
 
 it('treats fits as the same only for the same kind and the same column widths', () => {
 	const fit = (contentWidth: number, open: 'left' | 'right' = 'left') => {
-		const result = fitPanes({ contentWidth, originalPadding: 0, left: 300, right: 300, open });
+		const result = fitPanes({ ...defaults, contentWidth, open });
 		if (result.kind === 'none') throw new Error('unexpected none');
 		return result;
 	};
@@ -49,6 +49,27 @@ it('rounds fractional native padding up and honors either side preference', () =
 	expect(fitPanes({ ...input, contentWidth: 653 })).toEqual({ kind: 'none' });
 });
 
+it.each(['left', 'right'] as const)('fits only the %s pane at its width boundaries', panes => {
+	const other = panes === 'left' ? 'right' : 'left';
+	for (const [contentWidth, kind, width] of [[720, 'full', 300], [719, 'shrunk', 299], [620, 'shrunk', 200]] as const) {
+		const fit = fitPanes({ ...defaults, contentWidth, panes, open: other });
+		if (fit.kind === 'none') throw new Error('unexpected none');
+		expect(fit.kind).toBe(kind);
+		expect(fit[panes]).toEqual({ mode: 'open', width });
+		expect(fit[other]).toEqual({ mode: 'hidden' });
+		expect(paneWidth(fit[other])).toBe(0);
+	}
+	expect(fitPanes({ ...defaults, contentWidth: 619, panes })).toEqual({ kind: 'none' });
+});
+
+it('rounds fractional padding up for one pane and compares hidden and rail states separately', () => {
+	const fit = fitPanes({ ...defaults, originalPadding: 0.25, contentWidth: 720, panes: 'left' });
+	expect(fit).toEqual({ kind: 'shrunk', left: { mode: 'open', width: 299 }, right: { mode: 'hidden' } });
+	if (fit.kind === 'none') throw new Error('unexpected none');
+	expect(sameFit(fit, { ...fit, right: { mode: 'rail' } })).toBe(false);
+	expect(sameFit(fit, { ...fit, right: { mode: 'hidden' } })).toBe(true);
+});
+
 it('keeps the center and pane width invariants across seeded settings and host widths', () => {
 	let seed = 2301;
 	const int = (limit: number) => {
@@ -60,18 +81,25 @@ it('keeps the center and pane width invariants across seeded settings and host w
 			const right = 200 + int(361);
 			const originalPadding = int(800) / 10;
 			const contentWidth = 600 + int(1100);
-			const fit = fitPanes({ contentWidth, originalPadding, left, right, open: int(2) ? 'left' : 'right' });
-			if (fit.kind === 'none') {
-				expect(contentWidth - Math.ceil(originalPadding) - MIN_CENTER).toBeLessThan(MIN_PANE + RAIL);
-				continue;
-			}
-			expect(contentWidth - originalPadding - paneWidth(fit.left) - paneWidth(fit.right)).toBeGreaterThanOrEqual(MIN_CENTER);
-			for (const [pane, width] of [[fit.left, left], [fit.right, right]] as const) {
-				if (pane.mode === 'rail') expect(paneWidth(pane)).toBe(32);
-				else {
-					expect(Number.isInteger(pane.width)).toBe(true);
-					expect(pane.width).toBeGreaterThanOrEqual(MIN_PANE);
-					expect(pane.width).toBeLessThanOrEqual(width);
+			const open = int(2) ? 'left' : 'right';
+			for (const panes of ['both', 'left', 'right'] as const) {
+				const fit = fitPanes({ contentWidth, originalPadding, left, right, open, panes });
+				const enough = contentWidth - Math.ceil(originalPadding) - MIN_CENTER >= MIN_PANE + (panes === 'both' ? RAIL : 0);
+				expect(fit.kind !== 'none').toBe(enough);
+				if (fit.kind === 'none') continue;
+				expect(contentWidth - originalPadding - paneWidth(fit.left) - paneWidth(fit.right)).toBeGreaterThanOrEqual(MIN_CENTER);
+				for (const [side, width] of [['left', left], ['right', right]] as const) {
+					const pane = fit[side];
+					expect(pane.mode === 'hidden').toBe(panes !== 'both' && panes !== side);
+					if (pane.mode === 'hidden') expect(paneWidth(pane)).toBe(0);
+					else if (pane.mode === 'rail') {
+						expect(panes).toBe('both');
+						expect(paneWidth(pane)).toBe(32);
+					} else {
+						expect(Number.isInteger(pane.width)).toBe(true);
+						expect(pane.width).toBeGreaterThanOrEqual(MIN_PANE);
+						expect(pane.width).toBeLessThanOrEqual(width);
+					}
 				}
 			}
 		}
@@ -79,5 +107,7 @@ it('keeps the center and pane width invariants across seeded settings and host w
 });
 
 it.each(['contentWidth', 'originalPadding', 'left', 'right'] as const)('rejects non-finite %s', key => {
-	for (const value of [NaN, Infinity, -Infinity]) expect(fitPanes({ ...defaults, [key]: value })).toEqual({ kind: 'none' });
+	for (const panes of ['both', 'left', 'right'] as const) {
+		for (const value of [NaN, Infinity, -Infinity]) expect(fitPanes({ ...defaults, panes, [key]: value })).toEqual({ kind: 'none' });
+	}
 });

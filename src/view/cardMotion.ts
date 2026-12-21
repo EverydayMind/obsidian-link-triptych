@@ -1,7 +1,7 @@
 import { flipTransform, matchCards, type PlacedCard } from '../core/transitionPlan';
 import type { Rect, Side } from '../core/types';
 import type { CardModel } from '../model/types';
-import type { OverlayElements } from './hostOverlay';
+import { isFolded, type OverlayElements } from './hostOverlay';
 import type { MotionEffects } from './motionEffects';
 
 export interface TransitionRow {
@@ -43,7 +43,7 @@ export function capture(overlay: OverlayElements, root: Rect, sides: readonly Si
 	summaries: boolean, clicked?: CardModel): CapturedRow[] {
 	const result: CapturedRow[] = [];
 	for (const side of sides) {
-		if (overlay[side].pane.classList.contains('is-rail')) continue;
+		if (isFolded(overlay[side].pane)) continue;
 		const key = clicked?.side === side ? clicked.key : undefined;
 		const viewport = overlay[side].scroller.getBoundingClientRect();
 		for (const row of rows(side, summaries, key)) {

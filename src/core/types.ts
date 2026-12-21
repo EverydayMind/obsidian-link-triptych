@@ -1,4 +1,5 @@
 export type Side = 'left' | 'right';
+export type Panes = Side | 'both';
 
 export interface Point {
 	x: number;

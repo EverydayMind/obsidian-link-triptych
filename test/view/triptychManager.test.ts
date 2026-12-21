@@ -21,6 +21,7 @@ import { TransitionReadiness } from '../../src/view/transitionReadiness';
 import { EnterMotion } from '../../src/view/modeMotion';
 import { NavigationMotion } from '../../src/view/navigationMotion';
 import { TriptychManager } from '../../src/view/triptychManager';
+import { Menu } from '../mocks/obsidian';
 import { installObsidianDom, notifyWindowMigrated } from '../mocks/obsidianDom';
 
 const notice = vi.hoisted(() => vi.fn());
@@ -38,6 +39,7 @@ vi.mock('obsidian', async importOriginal => ({
 beforeAll(() => installObsidianDom(window));
 afterEach(() => {
 	document.body.empty();
+	Menu.last = undefined;
 	vi.clearAllMocks();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
@@ -349,6 +351,213 @@ async function scrollingFixture() {
 	};
 	return { f, frames, right, coordsAtPos, note, dispatch, centerWheel, centerScroll, detach, now };
 }
+
+describe('pane choice', () => {
+	it('fits the explicit choice from the first mount and changes panes in the same overlay', () => {
+		const f = fixture({ animationMs: 0 });
+		const setFit = vi.spyOn(HostOverlay.prototype, 'setFit');
+		expect(f.manager.shown(f.leaf)).toBeNull();
+		f.manager.show(f.leaf, 'left');
+		expect(setFit).toHaveBeenCalledExactlyOnceWith({ kind: 'full', left: { mode: 'open', width: 300 }, right: { mode: 'hidden' } });
+		const root = f.contentEl.querySelector('.lt-root')!;
+		const left = root.querySelector('.lt-pane-left')!;
+		const right = root.querySelector('.lt-pane-right')!;
+		expect(f.manager.shown(f.leaf)).toBe('left');
+		expect(right.matches('.is-hidden')).toBe(true);
+		expect(f.contentEl.style.getPropertyValue('--lt-right-w')).toBe('0px');
+		f.restore.mockClear();
+		f.manager.show(f.leaf, 'left');
+		expect(f.restore).not.toHaveBeenCalled();
+		f.manager.show(f.leaf, 'right');
+		expect(f.contentEl.querySelector('.lt-root')).toBe(root);
+		expect(left.matches('.is-hidden')).toBe(true);
+		expect(right.matches('.is-hidden, .is-rail')).toBe(false);
+		expect(f.restore).toHaveBeenCalledExactlyOnceWith(15);
+		f.manager.show(f.leaf, 'both');
+		expect(f.contentEl.querySelector('.lt-root')).toBe(root);
+		expect(root.querySelector('.is-hidden, .is-rail')).toBeNull();
+		f.manager.dispose();
+	});
+
+	it('remembers an explicit choice across toggle and opts out of automatic enable when turned off', () => {
+		const f = fixture({ animationMs: 0, autoEnable: 'markdown' });
+		f.manager.show(f.leaf, 'left');
+		f.manager.show(f.leaf, null);
+		f.workspaceEvents.emit('layout-change');
+		expect(f.manager.shown(f.leaf)).toBeNull();
+		expect(f.contentEl.querySelector('.lt-root')).toBeNull();
+		f.manager.toggle(f.leaf);
+		expect(f.manager.shown(f.leaf)).toBe('left');
+		expect(f.contentEl.querySelector('.lt-pane-right.is-hidden')).not.toBeNull();
+		f.manager.dispose();
+	});
+
+	it('updates the default for an open tab that has never picked a view', () => {
+		const settings = { ...DEFAULT_SETTINGS, animationMs: 0, showHeaderButton: false };
+		const f = fixture(settings);
+		const other = {} as WorkspaceLeaf;
+		const view = new MarkdownView(other);
+		const containerEl = document.body.createDiv();
+		const contentEl = containerEl.createDiv();
+		Object.defineProperty(contentEl, 'clientWidth', { value: 1100 });
+		Object.assign(view, { containerEl, contentEl, file: f.center, getMode: f.view.getMode, previewMode: f.view.previewMode });
+		Object.assign(other, { view, getRoot: f.leaf.getRoot, isDeferred: false });
+		f.leaves.push(other);
+		f.manager.toggle(f.leaf);
+		// Explicitly picking the current default still records a tab choice.
+		f.manager.show(other, 'both');
+		f.manager.updateSettings({ ...settings, defaultPanes: 'right' });
+		expect(f.manager.shown(f.leaf)).toBe('right');
+		expect(f.contentEl.querySelector('.lt-pane-left.is-hidden')).not.toBeNull();
+		expect(f.manager.shown(other)).toBe('both');
+		expect(contentEl.querySelectorAll('.lt-pane:not(.is-hidden)')).toHaveLength(2);
+		f.manager.dispose();
+	});
+
+	it('retries a rejected width when one pane fits there', () => {
+		const f = fixture({ animationMs: 0 }, 640);
+		f.manager.toggle(f.leaf);
+		expect(f.manager.isMounted(f.leaf)).toBe(false);
+		f.manager.show(f.leaf, 'left');
+		expect(f.manager.isMounted(f.leaf)).toBe(true);
+		expect(f.contentEl.style.getPropertyValue('--lt-left-w')).toBe('220px');
+		expect(f.contentEl.querySelector('.lt-pane-right.is-hidden')).not.toBeNull();
+		f.manager.dispose();
+	});
+
+	it('returns hidden card focus to the center and rejects the hidden pane focus command', async () => {
+		const f = fixture({ animationMs: 0 });
+		const frames = scheduledFrames();
+		f.manager.show(f.leaf, 'both');
+		const right = f.contentEl.querySelector('.lt-pane-right')!;
+		await vi.waitFor(() => expect(right.querySelector('.lt-card')).not.toBeNull());
+		frames.run();
+		const card = right.querySelector<HTMLElement>('.lt-card')!;
+		card.focus();
+		expect(document.activeElement).toBe(card);
+		f.manager.show(f.leaf, 'left');
+		expect(f.workspace.setActiveLeaf).toHaveBeenCalledExactlyOnceWith(f.leaf, { focus: true });
+		expect(right.contains(document.activeElement)).toBe(false);
+		expect(f.manager.focusPane('right', true)).toBe(false);
+		expect(f.manager.focusPane('right', false)).toBe(false);
+		expect(f.manager.shown(f.leaf)).toBe('left');
+		expect(right.matches('.is-hidden')).toBe(true);
+		f.manager.dispose();
+	});
+
+	it('anchors the four choices, checks only the current one and applies a selection', () => {
+		const f = fixture({ animationMs: 0 });
+		const button = f.header.querySelector('button')!;
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 30, 40));
+		expect(button.getAttribute('aria-haspopup')).toBe('menu');
+		expect(button.hasAttribute('aria-pressed')).toBe(false);
+		button.click();
+		const menu = Menu.last!;
+		expect(menu.position).toEqual({ x: 10, y: 60 });
+		expect(menu.doc).toBe(button.ownerDocument);
+		expect(menu.items.map(({ title, icon, checked }) => [title, icon, checked])).toEqual([
+			['Note only', 'file-text', true],
+			['Note + backlinks', 'panel-left', false],
+			['Note + outlinks', 'panel-right', false],
+			['Backlinks + note + outlinks', 'columns-3', false],
+		]);
+		menu.items[2]!.click();
+		expect(f.manager.shown(f.leaf)).toBe('right');
+		expect(button.matches('.is-active')).toBe(true);
+		f.manager.openMenu(f.leaf, button, 'beside');
+		expect(menu.hideCalls).toBe(1);
+		expect(Menu.last!.position).toEqual({ x: 40, y: 20 });
+		expect(Menu.last!.items.filter(item => item.checked).map(item => item.title)).toEqual(['Note + outlinks']);
+		f.manager.dispose();
+	});
+
+	it('hides the open menu on disposal and ignores a late selection', () => {
+		const f = fixture({ animationMs: 0 });
+		f.header.querySelector('button')!.click();
+		const menu = Menu.last!;
+		f.manager.dispose();
+		expect(menu.hideCalls).toBe(1);
+		menu.items[1]!.click();
+		expect(f.manager.shown(f.leaf)).toBeNull();
+		expect(f.contentEl.querySelector('.lt-root')).toBeNull();
+	});
+
+	it('ignores a menu selection for a tab closed meanwhile', () => {
+		const f = fixture({ animationMs: 0 });
+		f.manager.show(f.leaf, 'both');
+		f.header.querySelector('button')!.click();
+		const menu = Menu.last!;
+		// A detached leaf has no parent: its root is the leaf itself.
+		Object.assign(f.leaf, { getRoot: () => f.leaf });
+		f.leaves.length = 0;
+		f.workspaceEvents.emit('layout-change');
+		menu.items[1]!.click();
+		expect(f.manager.shown(f.leaf)).toBeNull();
+		expect(f.contentEl.querySelector('.lt-root')).toBeNull();
+		f.manager.dispose();
+	});
+
+	it('restores the first visible card and scroll lock after rail → hidden → rail → open', async () => {
+		const { f, frames, right, detach } = await scrollingFixture();
+		detach();
+		const pane = right.closest('.lt-pane')!;
+		pane.querySelector<HTMLButtonElement>('.lt-sync-toggle')!.click();
+		frames.run();
+		expect(f.manager.debugStats().sync[0]?.right).toBe('locked-off');
+		const [first, second] = right.querySelectorAll<HTMLElement>('.lt-card');
+		const top = (card: HTMLElement) => parseFloat(card.style.translate.split(' ')[1]!);
+		const offset = 70;
+		const scrolled = top(second!) - offset;
+		expect(scrolled).toBeGreaterThan(top(first!) + 100);
+		expect(scrolled).toBeLessThanOrEqual(right.scrollHeight - right.clientHeight);
+		right.scrollTop = scrolled;
+		f.resize(700);
+		expect(pane.matches('.is-rail')).toBe(true);
+		f.manager.show(f.leaf, 'left');
+		expect(pane.matches('.is-hidden')).toBe(true);
+		right.scrollTop = 0;
+		frames.run();
+		f.manager.show(f.leaf, 'both');
+		expect(pane.matches('.is-rail')).toBe(true);
+		frames.run();
+		pane.querySelector<HTMLButtonElement>('.lt-pane-rail')!.click();
+		frames.run();
+		expect(pane.matches('.is-rail, .is-hidden')).toBe(false);
+		expect(top(second!) - right.scrollTop).toBe(offset);
+		expect(f.manager.debugStats().sync[0]?.right).toBe('locked-off');
+		f.manager.dispose();
+	});
+
+	it('keeps the chosen side open when returning to both at a narrow width', () => {
+		const f = fixture({ animationMs: 0 }, 700);
+		f.manager.show(f.leaf, 'right');
+		f.manager.show(f.leaf, 'both');
+		expect(f.contentEl.querySelector('.lt-pane-left.is-rail')).not.toBeNull();
+		expect(f.contentEl.querySelector('.lt-pane-right:not(.is-rail, .is-hidden)')).not.toBeNull();
+		f.manager.dispose();
+	});
+
+	it('drops a pending rail focus when its pane is hidden and reopened before placement', async () => {
+		const f = fixture({ animationMs: 0 }, 700);
+		const frames = scheduledFrames();
+		f.manager.toggle(f.leaf);
+		const right = f.contentEl.querySelector<HTMLElement>('.lt-pane-right')!;
+		const rail = right.querySelector<HTMLButtonElement>('.lt-pane-rail')!;
+		await vi.waitFor(() => expect(right.querySelector('.lt-card')).not.toBeNull());
+		frames.run();
+		rail.focus();
+		rail.click();
+		expect(right.matches('.is-rail')).toBe(false);
+		// jsdom keeps focus on the rail where a browser would move it to the body.
+		rail.blur();
+		f.manager.show(f.leaf, 'left');
+		f.manager.show(f.leaf, 'right');
+		for (let i = 0; i < 4 && frames.pending; i++) frames.run();
+		expect(right.contains(document.activeElement)).toBe(false);
+		expect(f.workspace.setActiveLeaf).toHaveBeenCalledExactlyOnceWith(f.leaf, { focus: true });
+		f.manager.dispose();
+	});
+});
 
 describe('WP5b pane focus and empty states', () => {
 	it('keeps a new center loading until its own snapshot and keeps an empty scroller focusable', async () => {
@@ -1662,6 +1871,7 @@ describe('TriptychManager and controller', () => {
 		expect(f.open).not.toHaveBeenCalled();
 		expect(f.getLeaf).toHaveBeenCalledExactlyOnceWith('tab');
 		f.header.querySelector('button')?.click();
+		Menu.last!.items[0]!.click();
 		f.workspaceEvents.emit('layout-change');
 		expect(f.manager.isEnabled(f.leaf)).toBe(false);
 		expect(f.contentEl.querySelector('.lt-root')).toBeNull();
@@ -3100,6 +3310,57 @@ describe('WP4b motions', () => {
 		vi.useRealTimers();
 	});
 
+	it('finishes a pending backlink transition after switching to outlinks only', async () => {
+		const f = await backlinkFixture({ animationMs: 420 });
+		const clock = motionClock();
+		const open = f.open.getMockImplementation()!;
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		f.open.mockImplementationOnce(async file => { await gate; await open(file); });
+		f.clickBacklink();
+		await clock.advance(189);
+		expect(f.open).toHaveBeenCalledExactlyOnceWith(f.target, expect.anything());
+		expect(f.view.file).toBe(f.center);
+		expect(f.root.matches('.is-transitioning')).toBe(true);
+		f.manager.show(f.leaf, 'right');
+		expect(f.root.querySelector('.lt-pane-left.is-hidden')).not.toBeNull();
+		release();
+		for (let i = 0; i < 8 && mountedMotion(f); i++) {
+			await clock.advance();
+			if (f.frames.pending) f.frames.run();
+		}
+		await clock.advance();
+		expect(f.view.file).toBe(f.target);
+		expect(f.manager.shown(f.leaf)).toBe('right');
+		expect(f.root.matches('.is-transitioning')).toBe(false);
+		expect(f.root.querySelector('[inert]')).toBeNull();
+		expect(f.scopes.size).toBe(0);
+		expect(clock.active.size).toBe(0);
+		f.manager.dispose();
+	});
+
+	it('cancels entry effects when the opposite pane is chosen before first placement', async () => {
+		const f = fixture();
+		const frames = scheduledFrames();
+		const clock = motionClock();
+		f.manager.show(f.leaf, 'left');
+		const root = f.contentEl.querySelector('.lt-root')!;
+		expect(root.querySelector('.lt-pane-right.is-hidden')).not.toBeNull();
+		expect(root.querySelector('.lt-pane[inert]')).not.toBeNull();
+		expect(clock.active.size).toBeGreaterThan(0);
+		f.manager.show(f.leaf, 'right');
+		expect(f.contentEl.querySelector('.lt-root')).toBe(root);
+		expect(root.querySelector('.lt-pane-left.is-hidden')).not.toBeNull();
+		expect(root.querySelector('.lt-pane-right:not(.is-hidden, .is-rail)')).not.toBeNull();
+		await clock.advance();
+		frames.run();
+		await clock.advance(420);
+		expect(root.querySelector('.lt-pane-right .lt-card')).not.toBeNull();
+		expect(root.querySelector('[inert]')).toBeNull();
+		expect(clock.active.size).toBe(0);
+		f.manager.dispose();
+	});
+
 	for (const width of [700, 650]) {
 		it.each(['leave', 'load', 'arrival'] as const)(`finishes a card transition during %s at width ${width} and still opens the destination`, async stage => {
 			const f = await backlinkFixture({ animationMs: 420 });
@@ -4037,7 +4298,7 @@ describe('WP4b motions', () => {
 		expect(frames.pending).toBe(true);
 		f.manager.toggle(f.leaf);
 		expect(f.manager.isEnabled(f.leaf)).toBe(false);
-		expect(f.header.querySelector('button')?.getAttribute('aria-pressed')).toBe('false');
+		expect(f.header.querySelector('button')?.classList.contains('is-active')).toBe(false);
 		expect(root.matches('.is-exiting')).toBe(true);
 		expect(pane?.hasAttribute('inert')).toBe(true);
 		expect(root.querySelectorAll('.lt-card').length).toBeGreaterThan(0);

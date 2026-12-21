@@ -76,6 +76,7 @@ export class TriptychSettingsTab extends PluginSettingTab {
 		return [
 			{ controls: [
 				dropdown('autoEnable', { off: 'autoEnableOff', markdown: 'autoEnableMarkdown' }),
+				dropdown('defaultPanes', { both: 'viewBoth', left: 'viewBacklinks', right: 'viewOutlinks' }),
 				toggle('showHeaderButton'),
 				toggle('includeEmbeds'),
 				toggle('includeFrontmatterLinks'),

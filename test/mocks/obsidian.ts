@@ -58,6 +58,41 @@ export class Plugin extends Component {
 }
 export class Notice { constructor(public message: string) {} }
 
+// Records the menu without rendering UI or dispatching native menu events.
+class MenuItem {
+	title = '';
+	icon = '';
+	checked = false;
+	click: () => void = () => {};
+
+	setTitle(title: string): this { this.title = title; return this; }
+	setIcon(icon: string): this { this.icon = icon; return this; }
+	setChecked(checked: boolean): this { this.checked = checked; return this; }
+	onClick(click: () => void): this { this.click = click; return this; }
+}
+
+export class Menu {
+	static last: Menu | undefined;
+	readonly items: MenuItem[] = [];
+	position: { x: number; y: number } | undefined;
+	doc: Document | undefined;
+	hideCalls = 0;
+
+	addItem(configure: (item: MenuItem) => void): this {
+		const item = new MenuItem();
+		configure(item);
+		this.items.push(item);
+		return this;
+	}
+	showAtPosition(position: { x: number; y: number }, doc?: Document): this {
+		Menu.last = this;
+		this.position = position;
+		this.doc = doc;
+		return this;
+	}
+	hide(): this { this.hideCalls++; return this; }
+}
+
 /** Records key bindings and lets jsdom tests exercise the active scope. */
 export class Scope {
 	private readonly handlers = new Map<string | null, () => boolean>();

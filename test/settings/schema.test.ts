@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, migrateSettings, SETTINGS_SCHEMA_VERSION } from '../.
 const expectedDefaults = {
 	schemaVersion: 1,
 	autoEnable: 'off',
+	defaultPanes: 'both',
 	showHeaderButton: true,
 	leftWidth: 300,
 	rightWidth: 300,
@@ -87,6 +88,11 @@ it('validates edge opacity without rounding', () => {
 	for (const invalid of [0.0999, 1.0001, '0.5', false, null, NaN, Infinity]) {
 		expect(migrateSettings({ edgeOpacity: invalid }).edgeOpacity).toBe(0.35);
 	}
+});
+
+it('validates the default panes and falls back to both', () => {
+	for (const value of ['both', 'left', 'right']) expect(migrateSettings({ defaultPanes: value }).defaultPanes).toBe(value);
+	for (const value of ['note', 'LEFT', false, null]) expect(migrateSettings({ defaultPanes: value }).defaultPanes).toBe('both');
 });
 
 it('drops unknown keys, keeps valid fields from a future version and preserves the input', () => {

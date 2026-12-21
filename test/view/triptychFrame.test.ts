@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../../src/i18n';
 import { CardList } from '../../src/view/cardList';
+import { capture } from '../../src/view/cardMotion';
 import { HostOverlay } from '../../src/view/hostOverlay';
 import { heldCard, TriptychFrame } from '../../src/view/triptychFrame';
 import { installObsidianDom } from '../mocks/obsidianDom';
@@ -36,6 +37,40 @@ it('detaches sync and scroll input, clears hover emphasis and retains curve path
 		expect(path.matches('.is-hover')).toBe(false);
 		expect(overlay.edges.querySelector('path')).toBe(path);
 		expect(path.getAttribute('d')).toBe('M 0 0 L 10 10');
+	} finally {
+		frame.dispose();
+		lists.left.dispose();
+		lists.right.dispose();
+		host.unmount();
+		containerEl.remove();
+	}
+});
+
+it('keeps a hidden pane out of the open sides and transition capture', () => {
+	const containerEl = document.body.createDiv();
+	const contentEl = containerEl.createDiv();
+	const host = new HostOverlay({ containerEl, contentEl }, { left: '', right: '' }, { left: '', right: '' });
+	const overlay = host.mount();
+	host.setFit({ kind: 'full', left: { mode: 'open', width: 300 }, right: { mode: 'hidden' } });
+	const t = createTranslator('en');
+	const actions = { open: vi.fn(), revealAnchor: vi.fn(), expandTitleGroup: vi.fn(), cardVisible: vi.fn() };
+	const lists = {
+		left: new CardList(overlay.left.track, overlay.left.scroller, 'left', t, actions),
+		right: new CardList(overlay.right.track, overlay.right.scroller, 'right', t, actions, true),
+	};
+	const frame = new TriptychFrame(overlay, lists, true, true, t, vi.fn());
+	const rect = new DOMRect(0, 0, 100, 100);
+	const row = overlay.left.track.createDiv();
+	vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(rect);
+	vi.spyOn(overlay.left.scroller, 'getBoundingClientRect').mockReturnValue(rect);
+	const hiddenRect = vi.spyOn(overlay.right.scroller, 'getBoundingClientRect');
+	const rows = vi.fn(() => [{ el: row, card: null }]);
+	try {
+		expect(frame.openSides).toEqual(['left']);
+		const captured = capture(overlay, rect, ['left', 'right'], rows, false);
+		expect(captured.map(row => row.side)).toEqual(['left']);
+		expect(rows).toHaveBeenCalledExactlyOnceWith('left', false, undefined);
+		expect(hiddenRect).not.toHaveBeenCalled();
 	} finally {
 		frame.dispose();
 		lists.left.dispose();

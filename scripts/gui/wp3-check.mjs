@@ -291,6 +291,10 @@ const hover = await run(String.raw`
 record('hover-emphasis', hover && !hover.missing && hover.during.rootHover && hover.during.hoverEdges > 0 && !hover.after.rootHover && hover.after.hoverEdges === 0, hover);
 
 // 6b. Hover CSS that moves a card's head without changing its size: the card end follows with no further input.
+// A pointer an earlier gate left on that card would send no pointerenter once the style is there: start on the center.
+const offCards = await run('return g.centerRect()');
+await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(offCards.left + 40), y: Math.round(offCards.top + 40), button: 'none', buttons: 0 });
+await run('await g.settle(200); return true');
 const shiftStart = await run(String.raw`
 	const pick = (g.headCenters() ?? []).find((r) => r.side === 'right' && r.n === 1 && r.cls === 'full' && r.headCenter !== null);
 	if (!pick) return { missing: true };

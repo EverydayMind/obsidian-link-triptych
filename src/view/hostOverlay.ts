@@ -30,7 +30,13 @@ export interface OverlayElements {
 }
 
 const variables = ['--lt-orig-pl', '--lt-orig-pr', '--lt-left-w', '--lt-right-w'];
+const sides = ['left', 'right'] as const;
 const syncIcons = { attached: 'link', 'catching-up': 'link', detached: 'unlink', 'locked-off': 'lock' } as const;
+
+/** Reports whether a pane shows no cards: a rail, or left out of the view. */
+export function isFolded(pane: HTMLElement): boolean {
+	return pane.classList.contains('is-rail') || pane.classList.contains('is-hidden');
+}
 
 /** Updates a pane's sync icon and accessible state. */
 export function updateSyncButton(button: HTMLButtonElement, mode: SyncMode, label: string, disabled: boolean): void {
@@ -84,7 +90,7 @@ export class HostOverlay {
 		return this.mounted;
 	}
 
-	/** Applies the fitted widths and switches each pane between its rail and cards. */
+	/** Applies the fitted widths and visibility of each pane. */
 	setFit(fit: Exclude<PaneFit, { kind: 'none' }>): void {
 		if (!this.mounted) return;
 		const { containerEl, contentEl } = this.host;
@@ -94,8 +100,11 @@ export class HostOverlay {
 		});
 		containerEl.addClass('lt-host');
 		contentEl.addClass('lt-host-content');
-		this.mounted.left.pane.toggleClass('is-rail', fit.left.mode === 'rail');
-		this.mounted.right.pane.toggleClass('is-rail', fit.right.mode === 'rail');
+		for (const side of sides) {
+			const { pane } = this.mounted[side];
+			pane.toggleClass('is-rail', fit[side].mode === 'rail');
+			pane.toggleClass('is-hidden', fit[side].mode === 'hidden');
+		}
 	}
 
 	get originalPadding(): number {
@@ -138,13 +147,15 @@ export class HostOverlay {
 
 	focusWillBeHidden(fit: PaneFit): boolean {
 		if (!this.mounted) return false;
-		const { root, left, right } = this.mounted;
+		const elements = this.mounted;
+		const { root } = elements;
 		const active = root.doc.activeElement;
-		return fit.kind === 'none' ? root.contains(active)
-			: (fit.left.mode === 'rail' && left.scroller.contains(active))
-				|| (fit.right.mode === 'rail' && right.scroller.contains(active))
-				|| (fit.left.mode === 'rail' && left.header.contains(active))
-				|| (fit.right.mode === 'rail' && right.header.contains(active));
+		if (fit.kind === 'none') return root.contains(active);
+		return sides.some(side => {
+			const { pane, scroller, header } = elements[side];
+			if (fit[side].mode === 'hidden') return pane.contains(active);
+			return fit[side].mode === 'rail' && (scroller.contains(active) || header.contains(active));
+		});
 	}
 
 	/** Remeasures native padding after a theme or CSS change. */
