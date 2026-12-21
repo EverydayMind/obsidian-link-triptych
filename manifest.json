@@ -1,0 +1,10 @@
+{
+	"id": "link-triptych",
+	"name": "Link Triptych",
+	"version": "0.8.0",
+	"minAppVersion": "1.8.7",
+	"description": "Show backlinks and outgoing links as cards on either side of a note, tied to the exact text by curves that follow scrolling.",
+	"author": "everydaymind",
+	"authorUrl": "https://github.com/everydaymind",
+	"isDesktopOnly": true
+}

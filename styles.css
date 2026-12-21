@@ -1,0 +1,429 @@
+.lt-host-content {
+	position: relative;
+	padding-left: calc(var(--lt-left-w) + var(--lt-orig-pl)) !important;
+	padding-right: calc(var(--lt-right-w) + var(--lt-orig-pr)) !important;
+}
+
+.lt-root {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	pointer-events: none;
+}
+
+.lt-pane {
+	position: absolute;
+	inset-block: 0;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	background: var(--background-secondary);
+	pointer-events: auto;
+}
+
+.lt-pane-left {
+	left: 0;
+	width: var(--lt-left-w);
+	border-right: 1px solid var(--background-modifier-border);
+}
+
+.lt-pane-right {
+	right: 0;
+	width: var(--lt-right-w);
+	border-left: 1px solid var(--background-modifier-border);
+}
+
+.lt-pane-rail,
+.lt-pane.is-rail .lt-pane-header,
+.lt-pane.is-rail .lt-pane-scroller {
+	display: none;
+}
+
+.lt-pane.is-rail .lt-pane-rail {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: start;
+	gap: 8px;
+	min-height: 0;
+	height: auto;
+	padding: 8px 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-normal);
+	cursor: pointer;
+}
+
+.lt-pane.is-rail .lt-pane-rail:hover {
+	background: var(--background-modifier-hover);
+}
+
+.lt-pane-rail:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+.lt-pane-rail-title,
+.lt-pane-rail-count {
+	writing-mode: vertical-rl;
+}
+
+.lt-pane-rail-count {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.lt-pane.is-unfolding .lt-track {
+	visibility: hidden;
+}
+
+.lt-pane-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lt-pane-title {
+	margin-inline-end: auto;
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+}
+
+.lt-pane-count,
+.lt-card-badge {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.lt-pane-scroller {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	overflow-anchor: none;
+}
+
+.lt-pane-empty {
+	display: none;
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline: 0;
+	padding: 12px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.lt-pane.is-empty .lt-pane-empty {
+	display: block;
+}
+
+.lt-pane.is-rail .lt-pane-empty,
+.lt-pane.is-unfolding .lt-pane-empty,
+.lt-root.is-transitioning .lt-pane-empty,
+.lt-root.is-arriving .lt-pane-empty {
+	display: none;
+}
+
+.lt-sync-toggle[data-sync-mode="detached"] {
+	color: var(--text-accent);
+}
+
+.lt-sync-toggle[data-sync-mode="locked-off"] {
+	color: var(--text-faint);
+}
+
+.lt-track {
+	position: relative;
+	/* Replaced by an inline height once the column is laid out (CardList.placeTrack). */
+	height: 100%;
+	overflow: clip;
+}
+
+.lt-card,
+.lt-more {
+	position: absolute;
+	top: 0;
+	right: 8px;
+	left: 8px;
+	box-sizing: border-box;
+	/* Positioned by an inline translate (CardList.placeCards). */
+}
+
+.lt-card {
+	contain: layout paint;
+	padding: 8px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.lt-card:hover {
+	border-color: var(--background-modifier-border-hover);
+}
+
+.lt-card.is-unresolved {
+	cursor: default;
+}
+
+.lt-card-head {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	overflow-wrap: anywhere;
+}
+
+.lt-card-title {
+	font-weight: var(--font-semibold);
+}
+
+.lt-card-hue {
+	align-self: stretch;
+	flex: 0 0 3px;
+	border-radius: var(--radius-s);
+	background: hsl(var(--lt-hue) 55% 45%);
+}
+
+.theme-dark .lt-card-hue {
+	background: hsl(var(--lt-hue) 65% 65%);
+}
+
+.theme-light .lt-card-hue {
+	background: hsl(var(--lt-hue) 55% 40%);
+}
+
+.lt-card-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.lt-card-badge,
+.lt-preview-ph {
+	padding-inline: 4px;
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+}
+
+.lt-snippets,
+.lt-chips,
+.lt-preview {
+	margin-top: 5px;
+}
+
+.lt-snippets:empty,
+.lt-chips:empty,
+.lt-preview:empty,
+.lt-card-badges:empty {
+	display: none;
+}
+
+.lt-snippet,
+.lt-preview {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.lt-snippet + .lt-snippet {
+	margin-top: 4px;
+}
+
+.lt-snippet.is-property,
+.lt-card.is-stale .lt-snippet:not(.is-property) {
+	color: var(--text-muted);
+}
+
+/* Obsidian 1.14 renamed --text-highlight-bg to --highlight-background. */
+.lt-snippet-hl {
+	background-color: var(--text-highlight-bg, var(--highlight-background, hsla(var(--interactive-accent-hsl), 0.25)));
+	color: inherit;
+}
+
+.lt-anchor-hl {
+	background-color: var(--text-highlight-bg, var(--highlight-background, hsla(var(--interactive-accent-hsl), 0.25)));
+	box-shadow: 0 1px var(--interactive-accent);
+}
+
+.lt-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.lt-card .lt-chip {
+	height: auto;
+	padding: 1px 5px;
+	font-size: var(--font-ui-smaller);
+}
+
+.lt-preview {
+	position: relative;
+	max-height: 9em;
+	overflow: hidden;
+	color: var(--text-muted);
+	pointer-events: none;
+}
+
+.lt-preview::after {
+	position: absolute;
+	inset: auto 0 0;
+	height: 0.65em;
+	background: linear-gradient(transparent, var(--background-primary));
+	content: "";
+}
+
+.lt-preview-heading {
+	font-weight: var(--font-semibold);
+}
+
+.lt-preview-quote {
+	padding-inline-start: 6px;
+	border-inline-start: 2px solid var(--background-modifier-border);
+}
+
+.lt-preview-md {
+	pointer-events: none;
+	white-space: normal;
+}
+
+.lt-preview-md > :first-child {
+	margin-top: 0;
+}
+
+.lt-preview-image {
+	display: block;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	max-height: 8em;
+	object-fit: contain;
+}
+
+.lt-more {
+	height: auto;
+	padding: 4px 8px;
+	border-radius: var(--radius-s);
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+
+.lt-card:focus-visible,
+.lt-chip:focus-visible,
+.lt-more:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+.lt-edges {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.lt-edges path.lt-edge {
+	fill: none;
+	stroke: hsl(var(--lt-hue) 55% 50%);
+	stroke-width: 1.5px;
+	opacity: var(--lt-edge-opacity, 0.35);
+}
+
+.theme-dark .lt-edges path.lt-edge {
+	stroke: hsl(var(--lt-hue) 55% 65%);
+}
+
+.lt-edge-clipped {
+	stroke-dasharray: 4 3;
+}
+
+.lt-edge-approx {
+	stroke-dasharray: 1 3;
+}
+
+.lt-root.has-hover .lt-edge:not(.is-hover) {
+	opacity: calc(var(--lt-edge-opacity, 0.35) * 0.35);
+}
+
+.lt-edges path.lt-edge.is-hover {
+	opacity: 0.9;
+	stroke-width: 2px;
+}
+
+.lt-veil,
+.lt-ghost-layer {
+	display: none;
+}
+
+.lt-root.is-transitioning .lt-veil {
+	display: block;
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.lt-root.is-transitioning .lt-ghost-layer,
+.lt-root.is-arriving .lt-ghost-layer {
+	display: block;
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+}
+
+.lt-root.is-exiting .lt-pane {
+	pointer-events: none;
+}
+
+.lt-curtain {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: var(--lt-left-w);
+	right: var(--lt-right-w);
+	background: var(--background-primary);
+}
+
+.lt-ghost {
+	position: absolute;
+	box-sizing: border-box;
+	overflow: hidden;
+	padding: 8px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	transform-origin: 0 0;
+}
+
+.lt-anchor-flash {
+	background-color: var(--text-highlight-bg, var(--highlight-background, hsla(var(--interactive-accent-hsl), 0.25)));
+	animation: lt-anchor-flash 600ms ease-out 2;
+}
+
+@keyframes lt-anchor-flash {
+	50% { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lt-anchor-flash,
+	.lt-root *,
+	.lt-root *::before,
+	.lt-root *::after {
+		transition: none;
+		animation: none;
+	}
+}

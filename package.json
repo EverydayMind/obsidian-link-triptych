@@ -1,0 +1,42 @@
+{
+	"name": "obsidian-link-triptych",
+	"version": "0.8.0",
+	"private": true,
+	"type": "module",
+	"license": "MIT",
+	"author": "everydaymind",
+	"engines": {
+		"node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+	},
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "npm run typecheck && node esbuild.config.mjs production",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+		"test": "vitest run",
+		"lint": "eslint . --max-warnings 0",
+		"text:check": "node scripts/check-text-files.mjs",
+		"verify": "node scripts/verify.mjs",
+		"version": "node version-bump.mjs && git add manifest.json versions.json"
+	},
+	"devDependencies": {
+		"@codemirror/state": "6.5.0",
+		"@codemirror/view": "6.38.6",
+		"@types/node": "24.19.5",
+		"esbuild": "0.25.12",
+		"eslint": "9.39.5",
+		"eslint-plugin-obsidianmd": "0.4.2",
+		"jsdom": "26.1.0",
+		"obsidian": "1.13.1",
+		"typescript": "5.9.3",
+		"typescript-eslint": "8.71.0",
+		"vite": "7.3.8",
+		"vitest": "5.1.2"
+	},
+	"overrides": {
+		"moment": "2.31.0",
+		"minimatch@>=7.0.0 <=11.0.7": "11.0.19",
+		"eslint-plugin-obsidianmd": {
+			"obsidian": "$obsidian"
+		}
+	}
+}
