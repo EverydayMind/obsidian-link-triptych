@@ -85,7 +85,11 @@ export class PaneSync {
 		this.now = now;
 		this.top = this.scroller.scrollTop;
 		this.scrollHeight = this.scroller.scrollHeight;
+		const previousViewport = this.viewport;
 		this.viewport = this.scroller.clientHeight;
+		// A taller viewport makes the browser cut a position near the end.
+		const clampedByGrowth = previousViewport > 0 && this.viewport > previousViewport && this.top < this.planned
+			&& this.top >= Math.max(0, this.scrollHeight - this.viewport) - 0.5;
 		this.planned = this.top;
 		this.writeTarget = false;
 		const focused = this.scroller.contains(this.scroller.doc.activeElement);
@@ -96,7 +100,7 @@ export class PaneSync {
 			const own = classifyScroll({ observed: this.top, expected, dragging: false, lastInputAt: null, now: at }) === 'own';
 			if (own && expected && !dragging && (lastInputAt === null || lastInputAt <= expected.at)) return false;
 			const origin = classifyScroll({ observed: this.top, expected, dragging, lastInputAt, now: at });
-			return origin === 'user' || (origin === 'other' && focused);
+			return origin === 'user' || (origin === 'other' && focused && !clampedByGrowth);
 		});
 	}
 

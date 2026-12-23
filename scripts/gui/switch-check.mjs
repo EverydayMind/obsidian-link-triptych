@@ -2,8 +2,9 @@
 // workspace events interleave. Obsidian sets view.file first, reads the note from disk, and only then
 // replaces the editor state, without a document change. Checks (1) each note opened on its own as the
 // reference, (2) an event that arrives while the note is still being read: until the text arrives the
-// cards stay with the text shown, that of the note being left, and then they change with it, (3) an edited note, whose editor Obsidian empties before saving and leaving it, keeps its
-// cards until the next note, (4) a note opened in an inactive tab, and (5) pairs of quick file explorer clicks, with and without a slow disk
+// cards stay with the text shown, that of the note being left, and then they change with it, (3) an edited
+// note keeps its cards while Obsidian saves it before leaving (1.14 empties its editor meanwhile, 1.16 does
+// not), (4) a note opened in an inactive tab, and (5) pairs of quick file explorer clicks, with and without a slow disk
 // read, using no synthetic workspace event. Slows the disk by wrapping app.vault.read and modify in the
 // page (test code only). Opens its own tab and a temporary note under __switch/ (only what it created is
 // deleted), and at the end restores the vault functions, the sidebar, the folders it unfolded and the
@@ -167,7 +168,7 @@ try {
 		record('event-during-read-before-text', during.before.length === 0, during.before);
 		record('event-during-read-after-text', during.after.length === 0, during.after);
 
-		// 3. An edited note: Obsidian empties its editor, waits for the save, and only then changes the file.
+		// 3. An edited note: Obsidian saves it before it changes the file. Meanwhile 1.14 shows an empty editor and 1.16 the old text.
 		const edited = await run(String.raw`
 			if (app.vault.getAbstractFileByPath('__switch')) throw new Error('__switch already exists');
 			g.folder = await app.vault.createFolder('__switch');
@@ -181,15 +182,21 @@ try {
 			g.slow('modify', 500);
 			try {
 				g.click('notes/Chain B.md');
-				const emptied = await g.until(() => g.file() === '${EDITED}' && g.text() === '', 400);
-				await g.wait(200);
-				const leaving = { file: g.file(), cards: g.cards() };
+				let samples = 0, emptied = false;
+				const wrong = [];
+				await g.until(() => {
+					if (g.file() !== '${EDITED}') return true;
+					samples++;
+					emptied ||= g.text() === '';
+					if (JSON.stringify(g.cards()) !== JSON.stringify(shown)) wrong.push(g.cards());
+					return false;
+				}, 1500);
 				const arrived = await g.until(() => g.file() === 'notes/Chain B.md' && g.right(), 2500);
-				return { shown, emptied, leaving, arrived };
+				return { shown, samples, emptied, wrong: wrong.slice(0, 2), arrived };
 			} finally { g.restoreVault(); }`);
-		record('edited-note-emptied-reached', edited.emptied && edited.leaving.file === EDITED
+		record('edited-note-saving-reached', edited.samples >= 5
 			&& JSON.stringify([...edited.shown].sort()) === JSON.stringify(['Chain A', 'Hub']), edited);
-		record('edited-note-keeps-cards', JSON.stringify(edited.leaving.cards) === JSON.stringify(edited.shown), edited.leaving);
+		record('edited-note-keeps-cards', edited.wrong.length === 0, edited.wrong);
 		record('edited-note-next-cards', edited.arrived);
 
 		// 4. A note opened in a tab that is not active, which gets no file-open or active-leaf-change of its own.

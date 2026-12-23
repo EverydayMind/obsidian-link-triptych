@@ -13,6 +13,7 @@ Link Triptych opens your note between its connections. The editor stays in the m
 - **Curves that move with you.** Curves are redrawn every frame while you scroll, type or resize. Hovering a card highlights its links in the text.
 - **Move through your notes.** Click a card and it glides into the middle as the new center note. The panes rebuild around it, and cards that stay connected slide to their new places. Attachments, and cards in a pinned tab, open in a new tab instead. Ctrl-click (Cmd-click on macOS), with Alt or Alt and Shift added, opens a card in a new tab, a split or a window, as Obsidian links do. Cards for notes not created yet do nothing when clicked.
 - **Keyboard friendly.** Jump to either pane with a command, move between cards with the arrow keys, Home and End, open a card with Enter or Space, and return to the note with Escape.
+- **Similar notes, with Verbex.** If you also use the [Verbex](https://github.com/EverydayMind/obsidian-verbex) plugin, a folded **Similar notes** row sits above the cards. Open it to see the notes Verbex finds similar to this one, then go to one of them or merge it with the current note. Without Verbex, nothing changes.
 
 Unresolved links (notes not created yet) can be shown as cards too.
 
@@ -44,6 +45,15 @@ To open Link Triptych in every Markdown tab, set **Enable automatically** to **M
 
 No command has a default hotkey. You can assign them under **Settings → Hotkeys**.
 
+### Similar notes
+
+While Verbex is enabled, a **Similar notes** row sits above the cards in the right pane, or in the left pane when the right one is left out or folded. Click it to open the list. Click it again or press Escape to fold it. While it is folded, Verbex is not asked anything.
+
+- **Click a title** to go to that note, as with a card. Ctrl-click and the other combinations work too.
+- **Click Merge…** to choose which of the two notes to keep. **Merge** then adds the other note's contents to the end of the note you keep, points its links there, and removes the other note according to Obsidian's **Deleted files** setting.
+
+Obsidian's Note composer core plugin does the merging. If it is off, a notice tells you how to turn it on.
+
 ## Settings
 
 | Setting | Default | |
@@ -51,6 +61,7 @@ No command has a default hotkey. You can assign them under **Settings → Hotkey
 | Enable automatically | Off | Off, or every Markdown tab. |
 | Panes to show | Backlinks + note + outlinks | The panes that open in tabs where you have not chosen any. |
 | Show tab header button | On | |
+| Show similar notes | On | Listed only while Verbex is enabled. |
 | Left pane width / Right pane width | 300 px | 200–560 px. |
 | Show unresolved links | On | |
 | Include embeds | On | Count `![[embeds]]` as links. |
@@ -81,7 +92,7 @@ Animations also follow your system's reduced motion setting.
 
 ## Privacy and safety
 
-- Link Triptych only reads your notes. It never creates, edits or moves notes.
+- Link Triptych does not create, edit or move notes on its own. The one exception is a merge you start with **Merge…** in the **Similar notes** list and confirm with **Merge**. It first saves unsaved edits in the two notes, then leaves the rest to Obsidian's Note composer.
 - It makes no network requests itself. Two things it shows are drawn by Obsidian and can load remote images, media or web pages that a note contains, just as opening the note does: card previews when **Preview format** is **Rendered Markdown**, and Obsidian's page preview when you hover a card title.
 - Its only file is its own settings file in the plugin folder.
 - It has no accounts, payments, ads or telemetry, and it reads nothing outside your vault.

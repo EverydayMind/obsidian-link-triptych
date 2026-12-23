@@ -1,15 +1,17 @@
 import { MapMode } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { Keymap, MarkdownView, Notice, type App, type TAbstractFile, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { Keymap, MarkdownView, Notice, type App, type Modal, type TAbstractFile, type TFile, type WorkspaceLeaf } from 'obsidian';
 import { fitPanes, sameFit, type PaneFit } from '../core/paneFit';
 import { destinationEntry } from '../core/transitionPlan';
 import type { Panes, Side } from '../core/types';
 import { anchorHighlightField, setAnchorHighlights } from '../editor/anchorHighlight';
 import type { EditorRegistry } from '../editor/editorRegistry';
 import type { SourceCache } from '../model/graphSource';
+import type { MergeProgress } from '../model/noteMerge';
 import { ObsidianGraphSource } from '../model/obsidianGraphSource';
 import { TriptychModel, type ModelChange } from '../model/triptychModel';
 import type { CardModel } from '../model/types';
+import { findSimilarNotes, verbexAvailable } from '../model/verbexNotes';
 import type { LinkTriptychSettings } from '../settings/schema';
 import type { TransitionRows } from './cardMotion';
 import { CardContent } from './cardContent';
@@ -19,13 +21,15 @@ import { EdgeReveal } from './edgeReveal';
 import { DestinationFlash, TransitionRun } from './focusTransition';
 import { FrameScheduler, type DirtyFlag, type FrameClient } from './frameScheduler';
 import { HostOverlay } from './hostOverlay';
+import { createMergeDialog } from './mergeDialog';
 import { EnterMotion, ExitMotion, preserveViewPosition } from './modeMotion';
 import { canAnimate, motionLoadCapMs, type Motion } from './motionEffects';
-import { decideOpen } from './navigation';
+import { decideOpen, type OpenDecision } from './navigation';
 import { NavigationMotion } from './navigationMotion';
 import { takeAnchor, type CenterPosition } from './positionKeeper';
 import type { ReadingSections } from './readingSections';
 import { ReadingWatch } from './readingWatch';
+import { SimilarNotes } from './similarNotes';
 import { TransitionReadiness } from './transitionReadiness';
 import { TriptychFrame, type PaneFocusTarget } from './triptychFrame';
 
@@ -37,6 +41,8 @@ interface MountedTab {
 	frame: TriptychFrame;
 	content: CardContent;
 	model: TriptychModel;
+	similar: SimilarNotes | null;
+	mergeDialog: Modal | null;
 	path: string | null;
 	file: TFile | null;
 	mode: ReturnType<MarkdownView['getMode']>;
@@ -110,6 +116,7 @@ export class TriptychController implements FrameClient {
 		private readonly registry: EditorRegistry<MarkdownView>,
 		private readonly hoverSource: string,
 		private readonly readingSections: ReadingSections,
+		private readonly mergeProgress: MergeProgress,
 	) {
 		this.source = new ObsidianGraphSource(app);
 	}
@@ -217,7 +224,11 @@ export class TriptychController implements FrameClient {
 		const mode = view.getMode();
 		// The center still shows the note it leaves: its cards stay with that text, and the new text brings the refresh back.
 		this.awaitingText = mode === 'source' && this.textFile !== null && this.textFile !== view.file;
-		if (this.awaitingText) return;
+		if (this.tab && this.tab.file !== view.file) this.tab.mergeDialog?.close();
+		if (this.awaitingText) {
+			if (this.tab) this.refreshSimilar(this.tab, view);
+			return;
+		}
 		if (view.file !== this.lastFile || mode !== this.lastMode) this.failedWidth = null;
 		this.lastFile = view.file;
 		this.lastMode = mode;
@@ -240,6 +251,7 @@ export class TriptychController implements FrameClient {
 		if (tab.path === path && tab.file === view.file && tab.mode === mode && !retry) {
 			// Nothing changed: keep in-flight content loads (same generation) and reissue only missing ones.
 			tab.content.refresh();
+			this.refreshSimilar(tab, view);
 			this.invalidate('layout');
 			return;
 		}
@@ -261,6 +273,7 @@ export class TriptychController implements FrameClient {
 		const gen = ++this.gen;
 		if (tab.file !== null || !continueOpen) this.flash.clear();
 		this.startCenterMotion(tab, view.file, path, gen, sameMode && !ownOpen, !skipCapture);
+		const changedFile = tab.file !== view.file;
 		this.clearHighlight();
 		tab.path = path;
 		tab.file = view.file;
@@ -274,6 +287,10 @@ export class TriptychController implements FrameClient {
 			tab.lists[side].update(emptySide, sameNote);
 		}
 		this.updateCounts(tab, 0, 0);
+		if (changedFile) tab.similar?.collapse(true);
+		if (this.tab !== tab || this.gen !== gen) return;
+		this.refreshSimilar(tab, view);
+		if (this.tab !== tab || this.gen !== gen) return;
 		this.invalidate('layout');
 		try {
 			if (mode === 'source') this.textFile = view.file;
@@ -325,7 +342,9 @@ export class TriptychController implements FrameClient {
 		this.enter = null;
 		const view = this.view;
 		const editor = this.editor();
+		const returnFocus = this.tab?.similar?.focused && this.app.workspace.getActiveViewOfType(MarkdownView) === view;
 		const tab = this.detachTab();
+		if (returnFocus) this.focusCenter(tab?.overlay.elements?.root);
 		this.unwatch();
 		this.stopEditor?.();
 		this.stopEditor = null;
@@ -589,7 +608,10 @@ export class TriptychController implements FrameClient {
 		const model = new TriptychModel(this.source, this.settings, timers);
 		const content = new CardContent(this.app, this.source, lists, this.settings, () => this.gen, this.t);
 		const stopRails = overlay.bindRails(side => this.openRail(view, side));
-		const tab = { overlay, lists, frame, content, model, path: null, file: null, mode, fit, paddingDirty: false, modelFailed: false, stopRails };
+		const tab: MountedTab = {
+			overlay, lists, frame, content, model, path: null, file: null, mode, fit, paddingDirty: false, modelFailed: false, stopRails,
+			similar: null, mergeDialog: null,
+		};
 		this.tab = tab;
 		model.subscribe(change => this.modelChanged(tab, change));
 		return true;
@@ -679,8 +701,7 @@ export class TriptychController implements FrameClient {
 		this.applyFit(view, tab.overlay);
 	}
 
-	private focusCenter(): void {
-		const root = this.tab?.overlay.elements?.root;
+	private focusCenter(root = this.tab?.overlay.elements?.root): void {
 		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
 		const active = root?.doc.activeElement;
 		if (active?.instanceOf(HTMLElement) && root?.contains(active)) active.blur();
@@ -745,6 +766,8 @@ export class TriptychController implements FrameClient {
 			// The new window's clock starts elsewhere: any input there counts until a frame takes a position.
 			this.settledAt = 0;
 			this.motion?.cancel();
+			this.tab?.mergeDialog?.close();
+			this.tab?.similar?.collapse(true);
 			this.tab?.frame.windowMigrated();
 			this.flash.clear();
 			this.centerInput.bind(contentEl.win);
@@ -816,6 +839,8 @@ export class TriptychController implements FrameClient {
 		if (!keepNavigation) this.navigation++;
 		this.clearHighlight();
 		this.tab = null;
+		tab.mergeDialog?.close();
+		tab.similar?.detach();
 		this.readingWatch.dispose();
 		this.centerScroll = null;
 		// No frame refreshes the kept anchor without a tab, and the center can scroll meanwhile.
@@ -921,8 +946,7 @@ export class TriptychController implements FrameClient {
 		if (decision.kind !== 'same-leaf') {
 			// Opening elsewhere leaves this tab, its content loads and any pending same-leaf open alone.
 			const file = this.app.vault.getFileByPath(decision.path);
-			const paneType = decision.kind === 'mod' ? decision.paneType : 'tab';
-			if (file) this.app.workspace.getLeaf(paneType).openFile(file).catch(error => console.error(error));
+			if (file) this.openElsewhere(file, decision);
 			return;
 		}
 		const { path: origin } = tab;
@@ -976,6 +1000,103 @@ export class TriptychController implements FrameClient {
 		});
 		this.motion = run;
 		void run.start();
+	}
+
+	private openElsewhere(file: TFile, decision: Extract<OpenDecision, { kind: 'mod' | 'new-tab' }>): void {
+		const paneType = decision.kind === 'mod' ? decision.paneType : 'tab';
+		this.app.workspace.getLeaf(paneType).openFile(file).catch(error => console.error(error));
+	}
+
+	private refreshSimilar(tab: MountedTab, view: MarkdownView): void {
+		if (!this.settings.showSimilarNotes || !verbexAvailable(this.app)) {
+			this.removeSimilar(tab);
+			return;
+		}
+		if (tab.similar) return;
+		const panes = tab.overlay.elements!;
+		const similar = new SimilarNotes(panes.root, this.t, {
+			toggle: () => {
+				if (!verbexAvailable(this.app)) {
+					this.removeSimilar(tab);
+					return false;
+				}
+				if (!tab.file || !this.viewing(tab, view, tab.file) || this.motion instanceof TransitionRun) return false;
+				this.motion?.cancel();
+				return true;
+			},
+			find: (signal, win) => tab.file && findSimilarNotes(this.app, tab.file.path, signal, win),
+			open: (file, event) => this.openSimilar(tab, view, file, event),
+			merge: file => this.confirmMerge(tab, view, file),
+			resized: () => this.invalidate('layout'),
+			focusCenter: () => this.focusCenter(),
+		});
+		tab.similar = similar;
+		tab.overlay.setStrip(similar.el);
+		this.invalidate('layout');
+	}
+
+	private removeSimilar(tab: MountedTab): void {
+		const similar = tab.similar;
+		if (!similar) return;
+		tab.mergeDialog?.close();
+		const focused = similar.focused;
+		tab.similar = null;
+		similar.detach();
+		tab.overlay.setStrip(null);
+		this.invalidate('layout');
+		if (focused && this.app.workspace.getActiveViewOfType(MarkdownView) === this.view) this.focusCenter();
+	}
+
+	private viewing(tab: MountedTab, view: MarkdownView, file: TFile): boolean {
+		return this.enabled && this.tab === tab && this.leaf.view === view && view.file === file;
+	}
+
+	private openSimilar(tab: MountedTab, view: MarkdownView, file: TFile, event: MouseEvent): void {
+		const origin = tab.file;
+		if (!origin || !this.viewing(tab, view, origin) || this.motion instanceof TransitionRun
+			|| this.app.vault.getFileByPath(file.path) !== file) return;
+		const decision = decideOpen({
+			resolved: true, path: file.path, extension: file.extension, subpath: null,
+			mod: Keymap.isModEvent(event), leafPinned: this.leaf.getViewState().pinned === true,
+		});
+		if (decision.kind === 'none') return;
+		this.motion?.cancel();
+		if (decision.kind === 'same-leaf') void this.queueSimilarOpen(tab, view, origin, file);
+		else this.openElsewhere(file, decision);
+	}
+
+	private queueSimilarOpen(tab: MountedTab, view: MarkdownView, origin: TFile, file: TFile): Promise<boolean> {
+		const navigation = ++this.navigation;
+		const open = this.opening.then(async () => {
+			if (navigation !== this.navigation || !this.viewing(tab, view, origin) || this.app.vault.getFileByPath(file.path) !== file) return false;
+			try {
+				await this.leaf.openFile(file, { active: this.app.workspace.getActiveViewOfType(MarkdownView) === view });
+				return this.viewing(tab, view, file);
+			} catch (error) {
+				console.error(error);
+				return false;
+			} finally {
+				void this.refresh();
+			}
+		});
+		this.opening = open.then(() => undefined);
+		return open;
+	}
+
+	private confirmMerge(tab: MountedTab, view: MarkdownView, picked: TFile): void {
+		const center = tab.file;
+		if (!center || !this.viewing(tab, view, center) || tab.mergeDialog || this.motion instanceof TransitionRun) return;
+		const dialog = createMergeDialog(this.app, this.t, view, center, picked, this.mergeProgress, {
+			viewing: file => this.viewing(tab, view, file),
+			open: file => this.queueSimilarOpen(tab, view, center, file),
+			reload: () => {
+				if (tab.similar?.expanded) tab.similar.reload();
+			},
+			closed: () => { tab.mergeDialog = null; },
+		});
+		if (!dialog) return;
+		tab.mergeDialog = dialog;
+		dialog.open();
 	}
 
 	/**

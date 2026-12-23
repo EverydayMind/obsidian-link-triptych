@@ -3,6 +3,7 @@ import {
 	type SettingDropdownControl, type SettingSliderControl, type SettingToggleControl,
 } from 'obsidian';
 import type { MessageKey } from '../i18n';
+import { verbexAvailable } from '../model/verbexNotes';
 import type { Translator } from '../view/cardList';
 import { DEFAULT_SETTINGS, type LinkTriptychSettings } from './schema';
 
@@ -33,7 +34,10 @@ export class TriptychSettingsTab extends PluginSettingTab {
 		return this.sections().map(({ heading, controls }) => ({
 			type: 'group',
 			heading: heading && this.t(heading),
-			items: controls.map(control => ({ ...this.labels(control.key), control })),
+			items: controls.map(control => ({
+				...this.labels(control.key), control,
+				...(control.key === 'showSimilarNotes' && { visible: () => verbexAvailable(this.app) }),
+			})),
 		}));
 	}
 
@@ -52,7 +56,9 @@ export class TriptychSettingsTab extends PluginSettingTab {
 		this.containerEl.empty();
 		for (const { heading, controls } of this.sections()) {
 			if (heading) new Setting(this.containerEl).setName(this.t(heading)).setHeading();
-			for (const control of controls) this.legacyControl(control);
+			for (const control of controls) {
+				if (control.key !== 'showSimilarNotes' || verbexAvailable(this.app)) this.legacyControl(control);
+			}
 		}
 	}
 
@@ -78,6 +84,7 @@ export class TriptychSettingsTab extends PluginSettingTab {
 				dropdown('autoEnable', { off: 'autoEnableOff', markdown: 'autoEnableMarkdown' }),
 				dropdown('defaultPanes', { both: 'viewBoth', left: 'viewBacklinks', right: 'viewOutlinks' }),
 				toggle('showHeaderButton'),
+				toggle('showSimilarNotes'),
 				toggle('includeEmbeds'),
 				toggle('includeFrontmatterLinks'),
 				slider('maxCardsPerSide', 20, 1000),

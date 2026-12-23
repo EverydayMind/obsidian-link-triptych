@@ -6,6 +6,36 @@ import { installObsidianDom } from '../mocks/obsidianDom';
 beforeAll(() => installObsidianDom(window));
 
 describe('HostOverlay', () => {
+	it('moves the strip above the cards of the preferred open pane and detects when it will move focus', () => {
+		const containerEl = document.body.createDiv();
+		const contentEl = containerEl.createDiv();
+		const overlay = new HostOverlay({ containerEl, contentEl }, { left: '', right: '' }, { left: '', right: '' });
+		const { left, right } = overlay.mount();
+		const open = { mode: 'open', width: 300 } as const;
+		const both = { kind: 'full', left: open, right: open } as const;
+		const leftOnly = { kind: 'full', left: open, right: { mode: 'hidden' } } as const;
+		const leftRail = { kind: 'single', left: { mode: 'rail' }, right: open } as const;
+		const rightOnly = { kind: 'full', left: { mode: 'hidden' }, right: open } as const;
+		const strip = contentEl.createDiv('lt-similar');
+		const toggle = strip.createEl('button');
+		overlay.setFit(both);
+		overlay.setStrip(strip);
+		expect(right.scroller.previousElementSibling).toBe(strip);
+		toggle.focus();
+		expect(overlay.focusWillBeHidden(rightOnly)).toBe(false);
+		overlay.setFit(rightOnly);
+		expect(document.activeElement).toBe(toggle);
+		expect(overlay.focusWillBeHidden(leftOnly)).toBe(true);
+		overlay.setFit(leftOnly);
+		expect(left.scroller.previousElementSibling).toBe(strip);
+		toggle.focus();
+		expect(overlay.focusWillBeHidden(leftRail)).toBe(true);
+		overlay.setFit(leftRail);
+		expect(right.scroller.previousElementSibling).toBe(strip);
+		overlay.unmount();
+		expect(contentEl.querySelector('.lt-similar')).toBeNull();
+		containerEl.remove();
+	});
 	it('mounts once, preserves native children, and restores the exact style and classes', () => {
 		const containerEl = document.createElement('div');
 		const contentEl = containerEl.createDiv('view-content sample');

@@ -16,11 +16,12 @@ function fixture(enabled = true) {
 	let top = 0;
 	let now = 0;
 	let scrollHeight = 1000;
+	let viewport = 200;
 	const write = vi.fn((value: number) => { top = Math.min(Math.max(0, value), Math.max(0, scrollHeight - scroller.clientHeight)); });
 	const change = vi.fn();
 	Object.defineProperties(scroller, {
 		scrollTop: { get: () => top, set: write },
-		clientHeight: { value: 200 },
+		clientHeight: { get: () => viewport },
 		scrollHeight: { get: () => scrollHeight },
 	});
 	vi.spyOn(window.performance, 'now').mockImplementation(() => now);
@@ -30,6 +31,7 @@ function fixture(enabled = true) {
 		centerScroll: null, layoutChanged: false, firstVisible: null };
 	return {
 		sync, scroller, write, change, options,
+		setViewport(value: number) { viewport = value; },
 		scroll(value: number, at: number, input?: 'wheel' | 'touchmove' | (() => void)) {
 			now = at;
 			if (typeof input === 'function') input();
@@ -53,6 +55,23 @@ function fixture(enabled = true) {
 		},
 	};
 }
+
+it.each([
+	['cut from the old end', 1000, 300, undefined, 'attached'],
+	['cut from the old end with a wheel', 1000, 300, 'wheel', 'detached'],
+	['moved down to the new end', 0, 300, undefined, 'detached'],
+	['moved to the end without growth', 0, 200, undefined, 'detached'],
+] as const)('classifies a focused card scroll %s', (_kind, V, viewport, input, mode) => {
+	const f = fixture();
+	f.frame(10, { V, centerScroll: 'user' });
+	expect(f.scroller.scrollTop).toBe(V * 0.8);
+	const card = f.scroller.createEl('button');
+	card.focus();
+	f.setViewport(viewport);
+	f.scroll(1000 - viewport, 20, input);
+	f.frame(21);
+	expect(f.sync.mode).toBe(mode);
+});
 
 const foldCases = [
 	{ mode: 'attached', same: 400, recenter: 400, resync: 400 },

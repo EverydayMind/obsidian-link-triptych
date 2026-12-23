@@ -31,6 +31,7 @@ export class TriptychManager {
 	private readonly buttons = new WeakMap<MarkdownView, HTMLElement>();
 	private readonly buttonViews = new Map<WorkspaceLeaf, MarkdownView>();
 	private readonly readingSections: ReadingSections;
+	private readonly mergeProgress = { busy: false };
 	private menu: Menu | null = null;
 	private disposed = false;
 
@@ -182,6 +183,7 @@ export class TriptychManager {
 		const existing = this.inactive.get(leaf);
 		const controller = existing ?? new TriptychController(
 			this.plugin.app, leaf, this.settings, this.t, this.scheduler, this.registry, this.plugin.manifest.id, this.readingSections,
+			this.mergeProgress,
 		);
 		if (existing) {
 			this.inactive.delete(leaf);

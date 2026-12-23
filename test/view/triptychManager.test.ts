@@ -219,6 +219,252 @@ function fixture(settings: Partial<LinkTriptychSettings> = {}, initialWidth = 11
 	};
 }
 
+function similarFixture(animationMs = 0) {
+	const f = fixture({ animationMs });
+	const other = file('Other.md');
+	const document = file('Document.pdf');
+	f.files.push(other, document);
+	const base = vi.fn(async ({ activePath }: { activePath: string; signal: AbortSignal }) => ({
+		notes: [f.target, other, document].filter(file => file.path !== activePath)
+			.map(file => ({ category: 'similar', title: file.basename, path: file.path, snippet: 'Excerpt' })),
+	}));
+	const plugins: Record<string, unknown> = {};
+	Object.assign(f.plugin.app, { plugins: { plugins } });
+	const strip = () => f.contentEl.querySelector<HTMLElement>('.lt-similar');
+	const toggle = () => strip()!.querySelector<HTMLButtonElement>('.lt-similar-toggle')!;
+	const row = (selector: string) => strip()?.querySelector<HTMLButtonElement>(selector) ?? null;
+	return {
+		...f, other, document, base, plugins, strip, toggle, row,
+		enableVerbex() { plugins.verbex = { getRelatedNotesBase: base }; },
+		async expand() {
+			toggle().click();
+			await vi.waitFor(() => expect(row('.lt-similar-open')).not.toBeNull());
+		},
+	};
+}
+
+function migrateWindow(f: ReturnType<typeof fixture>) {
+	const win = document.body.createEl('iframe').contentWindow!;
+	installObsidianDom(win);
+	Object.assign(win, { ResizeObserver, requestAnimationFrame, cancelAnimationFrame });
+	win.document.body.append(f.view.containerEl);
+	notifyWindowMigrated(f.contentEl);
+}
+
+describe('TriptychManager similar notes', () => {
+	it('leaves the pane DOM alone without Verbex and adds or removes the collapsed strip on refresh', () => {
+		const f = similarFixture();
+		f.manager.toggle(f.leaf);
+		expect(f.strip()).toBeNull();
+		f.enableVerbex();
+		f.workspaceEvents.emit('layout-change');
+		expect(f.strip()?.nextElementSibling?.matches('.lt-pane-right .lt-pane-scroller')).toBe(true);
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('false');
+		expect(f.base).not.toHaveBeenCalled();
+		f.manager.updateSettings({ ...DEFAULT_SETTINGS, animationMs: 0, showSimilarNotes: false });
+		expect(f.strip()).toBeNull();
+		f.manager.updateSettings({ ...DEFAULT_SETTINGS, animationMs: 0 });
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('false');
+		delete f.plugins.verbex;
+		f.workspaceEvents.emit('layout-change');
+		expect(f.strip()).toBeNull();
+		expect(f.base).not.toHaveBeenCalled();
+		f.manager.dispose();
+	});
+
+	it('keeps the list through a rename and a mode change, then collapses on a different note', async () => {
+		const f = similarFixture();
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		await f.expand();
+		const oldPath = f.center.path;
+		f.center.path = 'Renamed.md';
+		f.vaultEvents.emit('rename', f.center, oldPath);
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('true');
+		const doc = '[[Target]]';
+		Object.assign(f.view, { getMode: () => 'source', editor: { getValue: () => doc } });
+		const cm = {
+			dom: f.scroller, scrollDOM: f.scroller, state: { doc: { length: doc.length } },
+			requestMeasure: vi.fn(), lineBlockAtHeight: () => ({ from: 0 }),
+		} as unknown as EditorView;
+		f.registry.register(f.view, cm);
+		f.workspaceEvents.emit('layout-change');
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('true');
+		expect(f.base).toHaveBeenCalledTimes(1);
+		Object.assign(f.view, { getMode: () => 'preview' });
+		f.row('.lt-similar-open')!.focus();
+		externalOpen(f, f.target);
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('false');
+		expect(f.row('.lt-similar-open')).toBeNull();
+		expect(f.workspace.setActiveLeaf).toHaveBeenLastCalledWith(f.leaf, { focus: true });
+		f.manager.dispose();
+	});
+
+	it('finishes external arrival when the strip is opened', async () => {
+		const f = similarFixture(0);
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		await f.expand();
+		const root = f.contentEl.querySelector('.lt-root')!;
+		const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
+		const clock = motionClock();
+		onTestFinished(() => {
+			vi.useRealTimers();
+			if (originalAnimate) Object.defineProperty(Element.prototype, 'animate', originalAnimate);
+			else Reflect.deleteProperty(Element.prototype, 'animate');
+		});
+		f.manager.updateSettings({ ...DEFAULT_SETTINGS, animationMs: 420 });
+		externalOpen(f, f.target);
+		expect(root.matches('.is-arriving')).toBe(true);
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('false');
+		f.toggle().click();
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('true');
+		expect(root.matches('.is-arriving')).toBe(false);
+		expect(clock.active.size).toBe(0);
+		expect(f.base).toHaveBeenLastCalledWith({ activePath: f.target.path, signal: expect.any(AbortSignal) });
+		f.manager.dispose();
+	});
+
+	it('returns focus to the center when the strip moves to another pane or is removed', () => {
+		const f = similarFixture();
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		f.toggle().focus();
+		f.manager.show(f.leaf, 'left');
+		expect(f.strip()?.parentElement?.matches('.lt-pane-left')).toBe(true);
+		expect(f.workspace.setActiveLeaf).toHaveBeenCalledTimes(1);
+		f.manager.show(f.leaf, 'both');
+		f.toggle().focus();
+		f.resize(710);
+		expect(f.strip()?.parentElement?.matches('.lt-pane-left')).toBe(true);
+		expect(f.workspace.setActiveLeaf).toHaveBeenCalledTimes(2);
+		f.toggle().focus();
+		delete f.plugins.verbex;
+		f.toggle().click();
+		expect(f.strip()).toBeNull();
+		expect(f.workspace.setActiveLeaf).toHaveBeenCalledTimes(3);
+		expect(f.base).not.toHaveBeenCalled();
+		f.manager.dispose();
+	});
+
+	it('does not take the focus from another active view when the strip is removed', () => {
+		const f = similarFixture();
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		f.toggle().focus();
+		f.workspace.activeLeaf = null;
+		f.manager.updateSettings({ ...DEFAULT_SETTINGS, animationMs: 0, showSimilarNotes: false });
+		expect(f.strip()).toBeNull();
+		expect(f.workspace.setActiveLeaf).not.toHaveBeenCalled();
+		f.manager.dispose();
+	});
+
+	it.each(['same tab', 'pinned', 'Mod', 'non-Markdown'] as const)('opens a similar note according to %s navigation', async kind => {
+		const f = similarFixture();
+		f.enableVerbex();
+		if (kind === 'pinned') vi.spyOn(f.leaf, 'getViewState').mockReturnValue({ pinned: true } as ReturnType<WorkspaceLeaf['getViewState']>);
+		f.manager.toggle(f.leaf);
+		await f.expand();
+		const button = f.row(kind === 'non-Markdown' ? '.lt-similar-open[title="Document.pdf"]' : '.lt-similar-open')!;
+		button.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: kind === 'Mod' }));
+		if (kind === 'same tab') {
+			await vi.waitFor(() => expect(f.open).toHaveBeenCalledExactlyOnceWith(f.target, { active: true }));
+			expect(f.view.file).toBe(f.target);
+			expect(f.toggle().getAttribute('aria-expanded')).toBe('false');
+			expect(f.getLeaf).not.toHaveBeenCalled();
+		} else {
+			expect(f.getLeaf).toHaveBeenCalledExactlyOnceWith('tab');
+			expect(f.newTab).toHaveBeenCalledExactlyOnceWith(kind === 'non-Markdown' ? f.document : f.target);
+			expect(f.open).not.toHaveBeenCalled();
+			expect(f.toggle().getAttribute('aria-expanded')).toBe('true');
+		}
+		f.manager.dispose();
+	});
+
+	it.each(['external navigation', 'leaving and returning', 'turning off'] as const)('drops a queued same-tab open after %s', async kind => {
+		const f = similarFixture();
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		await f.expand();
+		let complete!: () => void;
+		const pending = new Promise<void>(resolve => { complete = resolve; });
+		f.open.mockReturnValueOnce(pending);
+		f.row('.lt-similar-open')!.click();
+		await vi.waitFor(() => expect(f.open).toHaveBeenCalledTimes(1));
+		f.row('.lt-similar-open[title="Other.md"]')!.click();
+		if (kind === 'turning off') f.manager.toggle(f.leaf);
+		else externalOpen(f, f.other);
+		if (kind === 'leaving and returning') externalOpen(f, f.center);
+		complete();
+		await new Promise(resolve => window.setTimeout(resolve, 0));
+		expect(f.open).toHaveBeenCalledTimes(1);
+		f.manager.dispose();
+	});
+
+	it('keeps the request when the tab returns to its note before the other text arrives', async () => {
+		const f = similarFixture();
+		const doc = '[[Target]]';
+		Object.assign(f.view, { getMode: () => 'source', editor: { getValue: () => doc } });
+		const cm = {
+			dom: f.scroller, scrollDOM: f.scroller, state: { doc: { length: doc.length } },
+			requestMeasure: vi.fn(), lineBlockAtHeight: () => ({ from: 0 }),
+		} as unknown as EditorView;
+		f.registry.register(f.view, cm);
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		f.toggle().click();
+		for (const file of [f.other, f.center]) {
+			f.view.file = file;
+			f.workspaceEvents.emit('file-open', file);
+		}
+		expect(f.toggle().getAttribute('aria-expanded')).toBe('true');
+		await vi.waitFor(() => expect(f.row('.lt-similar-open')).not.toBeNull());
+		expect(f.base).toHaveBeenCalledTimes(1);
+		f.manager.dispose();
+	});
+
+	it.each(['window migration', 'turning off', 'closing the tab', 'disposal'] as const)('aborts the active request on %s', kind => {
+		const f = similarFixture();
+		f.enableVerbex();
+		f.base.mockReturnValue(new Promise(() => {}));
+		f.manager.toggle(f.leaf);
+		f.toggle().click();
+		const [{ signal }] = f.base.mock.calls[0]!;
+		if (kind === 'window migration') {
+			migrateWindow(f);
+			expect(f.toggle().getAttribute('aria-expanded')).toBe('false');
+		} else if (kind === 'turning off') f.manager.toggle(f.leaf);
+		else if (kind === 'closing the tab') {
+			f.leaves.length = 0;
+			f.workspaceEvents.emit('layout-change');
+		} else f.manager.dispose();
+		expect(signal.aborted).toBe(true);
+		if (kind !== 'window migration') expect(f.strip()).toBeNull();
+		f.manager.dispose();
+	});
+
+	it.each(['new center', 'window migration', 'turning off', 'closing the tab', 'disposal'] as const)('closes an unconfirmed merge on %s', async kind => {
+		const f = similarFixture();
+		const mergeFile = vi.fn();
+		Object.assign(f.plugin.app, { internalPlugins: { getEnabledPluginById: () => ({ mergeFile }) } });
+		f.enableVerbex();
+		f.manager.toggle(f.leaf);
+		await f.expand();
+		f.row('.lt-similar-merge')!.click();
+		expect(document.querySelector('.lt-merge-modal')).not.toBeNull();
+		if (kind === 'new center') externalOpen(f, f.other);
+		else if (kind === 'window migration') migrateWindow(f);
+		else if (kind === 'turning off') f.manager.toggle(f.leaf);
+		else if (kind === 'closing the tab') {
+			f.leaves.length = 0;
+			f.workspaceEvents.emit('layout-change');
+		} else f.manager.dispose();
+		expect(document.querySelector('.lt-merge-modal')).toBeNull();
+		expect(mergeFile).not.toHaveBeenCalled();
+		f.manager.dispose();
+	});
+});
+
 async function flushNavigationFrames(frames: ReturnType<typeof scheduledFrames>, root: Element, stop = () => false) {
 	for (let frame = 0; frame < 12 && root.classList.contains('is-transitioning') && !stop(); frame++) {
 		// Let the open chain and model reads schedule frames before delivering a browser callback.

@@ -7,6 +7,7 @@ export interface LinkTriptychSettings {
 	autoEnable: 'off' | 'markdown';
 	defaultPanes: Panes;
 	showHeaderButton: boolean;
+	showSimilarNotes: boolean;
 	leftWidth: number;
 	rightWidth: number;
 	showUnresolved: boolean;
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS: Readonly<LinkTriptychSettings> = Object.freeze({
 	autoEnable: 'off',
 	defaultPanes: 'both',
 	showHeaderButton: true,
+	showSimilarNotes: true,
 	leftWidth: 300,
 	rightWidth: 300,
 	showUnresolved: true,
@@ -77,6 +79,7 @@ export function migrateSettings(raw: unknown): LinkTriptychSettings {
 		autoEnable: enumSetting(data.autoEnable, defaults.autoEnable, 'markdown'),
 		defaultPanes: enumSetting(data.defaultPanes, defaults.defaultPanes, 'left', 'right'),
 		showHeaderButton: booleanSetting(data.showHeaderButton, defaults.showHeaderButton),
+		showSimilarNotes: booleanSetting(data.showSimilarNotes, defaults.showSimilarNotes),
 		leftWidth: numberSetting(data.leftWidth, defaults.leftWidth, 200, 560),
 		rightWidth: numberSetting(data.rightWidth, defaults.rightWidth, 200, 560),
 		showUnresolved: booleanSetting(data.showUnresolved, defaults.showUnresolved),

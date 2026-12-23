@@ -56,7 +56,54 @@ export class Plugin extends Component {
 		return processor;
 	}
 }
-export class Notice { constructor(public message: string) {} }
+export class Notice {
+	static messages: string[] = [];
+	constructor(public message: string) { Notice.messages.push(message); }
+}
+
+// Mounts the modal and runs its hooks synchronously, without Obsidian's focus trap or animation.
+export class Modal {
+	readonly containerEl = document.createElement('div');
+	readonly modalEl = this.containerEl.createDiv();
+	readonly titleEl = this.modalEl.createDiv();
+	readonly contentEl = this.modalEl.createDiv();
+	constructor(public app: unknown) {}
+	open(): void {
+		document.body.appendChild(this.containerEl);
+		this.onOpen();
+	}
+	close(): void {
+		this.containerEl.remove();
+		this.onClose();
+	}
+	setTitle(title: string): this {
+		this.titleEl.setText(title);
+		return this;
+	}
+	onOpen(): void {}
+	onClose(): void {}
+}
+
+export class MarkdownView {}
+
+// Records setting names in the DOM without rendering Obsidian's controls.
+export class PluginSettingTab {
+	readonly containerEl = document.createElement('div');
+	constructor(public app: unknown) {}
+}
+
+export class Setting {
+	private readonly nameEl: HTMLElement;
+	constructor(parent: HTMLElement) { this.nameEl = parent.createDiv(); }
+	setName(name: string): this { this.nameEl.setText(name); return this; }
+	setDesc(): this { return this; }
+	setHeading(): this { return this; }
+	addToggle(): this { return this; }
+	addDropdown(): this { return this; }
+	addSlider(): this { return this; }
+}
+
+export function setTooltip(): void {}
 
 // Records the menu without rendering UI or dispatching native menu events.
 class MenuItem {

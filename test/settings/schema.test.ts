@@ -6,6 +6,7 @@ const expectedDefaults = {
 	autoEnable: 'off',
 	defaultPanes: 'both',
 	showHeaderButton: true,
+	showSimilarNotes: true,
 	leftWidth: 300,
 	rightWidth: 300,
 	showUnresolved: true,
@@ -41,7 +42,7 @@ it.each([undefined, null, [], 'markdown', {}, 42])('returns a fresh default copy
 });
 
 it.each([
-	'showHeaderButton', 'showUnresolved', 'includeEmbeds', 'includeFrontmatterLinks', 'syncScroll', 'resyncOnCenterScroll',
+	'showHeaderButton', 'showSimilarNotes', 'showUnresolved', 'includeEmbeds', 'includeFrontmatterLinks', 'syncScroll', 'resyncOnCenterScroll',
 ] as const)('accepts only booleans for %s', (key) => {
 	expect(migrateSettings({ [key]: false })[key]).toBe(false);
 	expect(migrateSettings({ [key]: true })[key]).toBe(true);

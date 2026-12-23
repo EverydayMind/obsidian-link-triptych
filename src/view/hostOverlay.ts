@@ -53,6 +53,7 @@ export function updateSyncButton(button: HTMLButtonElement, mode: SyncMode, labe
 /** Adds side panes around an existing view and restores the host on removal. */
 export class HostOverlay {
 	private mounted: OverlayElements | null = null;
+	private strip: HTMLElement | null = null;
 	private originalStyle: string | null = null;
 	private originalCss: Array<{ key: string; value: string; priority: string }> = [];
 	private originalValues: Array<{ key: string; value: string; priority: string }> = [];
@@ -105,6 +106,22 @@ export class HostOverlay {
 			pane.toggleClass('is-rail', fit[side].mode === 'rail');
 			pane.toggleClass('is-hidden', fit[side].mode === 'hidden');
 		}
+		this.placeStrip();
+	}
+
+	setStrip(strip: HTMLElement | null): void {
+		if (strip === this.strip) return;
+		this.strip?.remove();
+		this.strip = strip;
+		this.placeStrip();
+	}
+
+	private placeStrip(): void {
+		if (!this.mounted || !this.strip) return;
+		const { left, right } = this.mounted;
+		const open = !isFolded(right.pane) ? right : !isFolded(left.pane) ? left : null;
+		// Above the cards: the status bar floats over the lower end of the last pane.
+		if (open && this.strip.parentElement !== open.pane) open.scroller.before(this.strip);
 	}
 
 	get originalPadding(): number {
@@ -151,6 +168,8 @@ export class HostOverlay {
 		const { root } = elements;
 		const active = root.doc.activeElement;
 		if (fit.kind === 'none') return root.contains(active);
+		const stripPane = fit.right.mode === 'open' ? elements.right.pane : elements.left.pane;
+		if (this.strip?.contains(active) && this.strip.parentElement !== stripPane) return true;
 		return sides.some(side => {
 			const { pane, scroller, header } = elements[side];
 			if (fit[side].mode === 'hidden') return pane.contains(active);
@@ -175,6 +194,7 @@ export class HostOverlay {
 		const { containerEl, contentEl } = this.host;
 		this.mounted.root.remove();
 		this.mounted = null;
+		this.strip = null;
 		if (!this.hadHostClass) containerEl.removeClass('lt-host');
 		if (!this.hadContentClass) contentEl.removeClass('lt-host-content');
 		const { style } = contentEl;
