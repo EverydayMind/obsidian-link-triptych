@@ -96,6 +96,11 @@ function effectOf(position: CenterPosition): ScrollEffect {
  * a scrollTop written from a measure request (isolated GUI, Obsidian 1.14.4), so this dispatches a
  * scroll effect, applied after the next measurement.
  *
+ * That measurement runs here, at the changed width. Obsidian 1.16 keeps the scroll position itself when
+ * the scroller's width changes (a ResizeObserver, so possibly before the editor's own measure frame).
+ * With the effect still pending it reads the old scrollTop against the new line heights and scrolls to
+ * that line over ours, 3 to 7 lines off (isolated GUI, 1.16.2). With the effect applied it finds nothing to do.
+ *
  * A change that returns false left the layout as it was, and nothing is dispatched.
  *
  * `settled` replaces the position taken now when it still refers to the same document. A window
@@ -114,7 +119,8 @@ export function keepPosition(view: AnchorView, change: () => unknown, settled: C
 	if (changed === false || !position || !view.dom.isConnected) return;
 	try {
 		view.dispatch({ effects: effectOf(position) });
+		view.lineBlockAtHeight(0);
 	} catch {
-		// Dispatching during an editor update throws; the measure loop's own anchoring still applies.
+		// Dispatching or measuring during an editor update throws; the measure loop's own anchoring still applies.
 	}
 }

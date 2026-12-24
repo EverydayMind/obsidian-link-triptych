@@ -164,7 +164,7 @@ describe('keepPosition', () => {
 	it('takes the position before the change and dispatches a start scroll to the line after it', () => {
 		const { view, calls, dispatch } = fakeView({ scrollTop: 500 });
 		keepPosition(view, () => calls.push('change'));
-		expect(calls).toEqual(['flush', 'measure', 'change', 'dispatch:line']);
+		expect(calls).toEqual(['flush', 'measure', 'change', 'dispatch:line', 'flush']);
 		expect(target(dispatch.mock.calls[0]?.[0].effects)).toMatchObject({ range: { head: 42 }, y: 'start', yMargin: -20 });
 	});
 
@@ -172,8 +172,18 @@ describe('keepPosition', () => {
 		const { view, calls, dispatch } = fakeView({ scrollTop: 500 });
 		const settled = { doc: 'doc-1', from: 7, yMargin: -3 } satisfies CenterPosition;
 		keepPosition(view, () => calls.push('change'), settled);
-		expect(calls).toEqual(['change', 'dispatch:line']);
+		expect(calls).toEqual(['change', 'dispatch:line', 'flush']);
 		expect(target(dispatch.mock.calls[0]?.[0].effects)).toMatchObject({ range: { head: 7 }, y: 'start', yMargin: -3 });
+	});
+
+	it.each([true, false])('leaves no scroll pending for Obsidian, which reads the position in the same frame (measure %s)', measure => {
+		let pending = false;
+		const { view } = fakeView({ scrollTop: 500, overrides: {
+			dispatch: (() => { pending = true; }) as unknown as AnchorView['dispatch'],
+			lineBlockAtHeight: () => { pending = false; return {}; },
+		} });
+		keepPosition(view, () => {}, null, measure);
+		expect(pending).toBe(false);
 	});
 
 	it('dispatches a settled snapshot as it is', () => {
@@ -186,7 +196,7 @@ describe('keepPosition', () => {
 	it('takes a position now when the settled one refers to another document', () => {
 		const { view, calls, dispatch } = fakeView({ scrollTop: 500 });
 		keepPosition(view, () => calls.push('change'), { doc: 'doc-0', from: 7, yMargin: 0 });
-		expect(calls).toEqual(['flush', 'measure', 'change', 'dispatch:line']);
+		expect(calls).toEqual(['flush', 'measure', 'change', 'dispatch:line', 'flush']);
 		expect(target(dispatch.mock.calls[0]?.[0].effects)?.range.head).toBe(42);
 	});
 

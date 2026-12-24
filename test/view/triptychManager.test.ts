@@ -4,7 +4,7 @@ import { EditorSelection, EditorState, type StateEffect } from '@codemirror/stat
 import { BlockType, EditorView } from '@codemirror/view';
 import { MarkdownRenderer, MarkdownView, Plugin, TFile, type App, type CachedMetadata, type MarkdownPostProcessor,
 	type MarkdownPostProcessorContext, type Scope, type WorkspaceLeaf } from 'obsidian';
-import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
 import { anchorFlashField, anchorHighlightExtension, highlightedRanges, setAnchorFlash } from '../../src/editor/anchorHighlight';
 import { EditorRegistry, notifyEditorDocChanged } from '../../src/editor/editorRegistry';
 import { createTranslator } from '../../src/i18n';
@@ -3167,6 +3167,13 @@ describe('WP5a pane fit', () => {
 		return { ...scrolling, editor, heads, setBlock(next: { from: number; top: number }) { block = { ...next, bottom: next.top + 20, type: BlockType.Text }; } };
 	}
 
+	/** A pending measurement has the unfitted width: it may run only once the fit and its restore are in. */
+	function expectMeasuredAfter(flush: Mock, restore: Mock) {
+		expect(restore).toHaveBeenCalled();
+		expect(flush).toHaveBeenCalled();
+		expect(Math.min(...flush.mock.invocationCallOrder)).toBeGreaterThan(restore.mock.invocationCallOrder[0]!);
+	}
+
 	it('reads the caret on a CSS change but not in a resize, where a pending measurement has the unfitted width', async () => {
 		const { f, dispatch, editor, heads, setBlock } = await linedFixture();
 		setBlock({ from: 9, top: 0 });
@@ -3183,7 +3190,7 @@ describe('WP5a pane fit', () => {
 		dispatch.mockClear();
 		f.resize(1100);
 		await vi.waitFor(() => expect(f.contentEl.querySelector('.lt-root')).not.toBeNull());
-		expect(flush).not.toHaveBeenCalled();
+		expectMeasuredAfter(flush, dispatch);
 		expect(heads()).toEqual([[9, 0]]);
 		f.manager.dispose();
 	});
@@ -3288,7 +3295,7 @@ describe('WP5a pane fit', () => {
 		f.manager.dispose();
 	});
 
-	it('mounts again on a layout change after a too narrow width without running a pending measurement', async () => {
+	it('mounts again on a layout change after a too narrow width without running a pending measurement first', async () => {
 		const { f, dispatch, editor, heads, setBlock } = await linedFixture();
 		f.resize(640);
 		expect(f.contentEl.querySelector('.lt-root')).toBeNull();
@@ -3299,7 +3306,7 @@ describe('WP5a pane fit', () => {
 		f.setWidth(1100);
 		f.workspaceEvents.emit('layout-change');
 		await vi.waitFor(() => expect(f.contentEl.querySelector('.lt-root')).not.toBeNull());
-		expect(flush).not.toHaveBeenCalled();
+		expectMeasuredAfter(flush, dispatch);
 		expect(heads()).toEqual([[9, 0]]);
 		f.manager.dispose();
 	});
@@ -3341,7 +3348,7 @@ describe('WP5a pane fit', () => {
 		dispatch.mockClear();
 		notifyWindowMigrated(f.contentEl);
 		// The new window may have measured the editor at its own width: the last fitted frame's position.
-		expect(flush).not.toHaveBeenCalled();
+		expectMeasuredAfter(flush, dispatch);
 		expect(heads()).toEqual([[1, -10]]);
 		expect(remove).toHaveBeenCalledWith('resize', expect.any(Function));
 		expect(add).toHaveBeenCalledWith('resize', expect.any(Function));

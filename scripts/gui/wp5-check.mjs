@@ -1,9 +1,9 @@
 // WP5 GUI gate: narrow-width fit (full, shrunk, single rail, none and recovery), rail
 // switching and keyboard activation, the first published frame of an unfolded pane,
 // sync state across folding, outlinks added while folded, width changes during a card
-// transition, a single-pane transition, position preservation on toggle in live preview
-// and source mode, dark theme and in-document backlinks at a narrow width, a tab closed with a
-// pending pane focus, and a popout window. Resizes the isolated window through @electron/remote
+// transition, a single-pane transition, position preservation on toggle and while a sidebar
+// opens and closes in live preview and source mode, dark theme and in-document backlinks at a
+// narrow width, a tab closed with a pending pane focus, and a popout window. Resizes the isolated window through @electron/remote
 // (test code only). At the end it restores the window size, the plugin settings, the theme,
 // in-document backlinks, the sidebars and the triptych state of the tabs it found, closes the
 // tabs and popouts it opened, and fails the run when any of that fails. Saves
@@ -611,7 +611,7 @@ try {
 	// The destination has another count, so the rail shows the count was written again.
 	record('single-transition', single.ghostFrames > 0 && single.railModel !== single.railBefore && single.destination !== null && single.path === single.destination && !single.foldedGhost && single.ghosts === 0 && single.railAfter === single.railModel, single);
 
-	// 9. Position preservation when toggling in live preview and in source mode.
+	// 9. Position preservation when toggling and when a sidebar opens and closes, in live preview and in source mode.
 	for (const source of [false, true]) {
 		const kept = await run(String.raw`
 			await g.open('notes/Long Note.md');
@@ -628,6 +628,18 @@ try {
 			const c = g.firstLine();
 			return { a, b, c, source: g.view().getState().source };`);
 		record(`toggle-position-${source ? 'source' : 'live'}`, kept.source === source && Math.abs(kept.b - kept.a) <= 1 && Math.abs(kept.c - kept.a) <= 1, kept);
+		// A sidebar changes the width over several frames, and Obsidian 1.16 keeps the scroll position itself meanwhile.
+		const sidebar = await run(String.raw`
+			await g.on();
+			const out = [];
+			for (const top of [2500, 5200, 8100]) {
+				g.cm().scrollDOM.scrollTop = top; await g.settle(400);
+				const lines = [g.firstLine()];
+				for (const act of ['expand', 'collapse']) { app.workspace.leftSplit[act](); await g.settle(600); lines.push(g.firstLine()); }
+				out.push(lines);
+			}
+			return out;`);
+		record(`sidebar-position-${source ? 'source' : 'live'}`, sidebar.every(([before, ...after]) => after.every((line) => Math.abs(line - before) <= 1)), sidebar);
 	}
 	await run(`const state = g.leaf.getViewState(); await g.leaf.setViewState({ ...state, state: { ...state.state, mode: 'source', source: false } }); await g.settle(500); return true`);
 
